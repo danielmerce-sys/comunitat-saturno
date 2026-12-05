@@ -92,6 +92,10 @@ function doLogin() {
         window.STATE.session = res.session;
         window.STATE.lang = res.session.idioma || 'ca';
         window.STATE.cache = {};
+        try {
+          localStorage.setItem('cs_email', email);
+          localStorage.setItem('cs_sess', JSON.stringify({ token: res.token, session: res.session }));
+        } catch (e) {}
         enterApp();
       } else {
         msg.style.color = 'var(--danger)';
@@ -111,10 +115,28 @@ function doLogout() {
   window.STATE.token = null;
   window.STATE.session = null;
   window.STATE.cache = {};
+  try { localStorage.removeItem('cs_sess'); } catch (e) {}
   document.getElementById('app-view').classList.add('hidden');
   document.getElementById('login-view').classList.remove('hidden');
   document.getElementById('login-pin').value = '';
 }
+
+window.addEventListener('DOMContentLoaded', function() {
+  try {
+    const savedEmail = localStorage.getItem('cs_email');
+    if (savedEmail) document.getElementById('login-email').value = savedEmail;
+    const rawSess = localStorage.getItem('cs_sess');
+    if (rawSess) {
+      const parsed = JSON.parse(rawSess);
+      if (parsed && parsed.token && parsed.session) {
+        window.STATE.token = parsed.token;
+        window.STATE.session = parsed.session;
+        window.STATE.lang = parsed.session.idioma || 'ca';
+        enterApp();
+      }
+    }
+  } catch (e) {}
+});
 
 function switchAppLang(lang) {
   window.STATE.lang = lang;
@@ -196,7 +218,12 @@ function toolbarHtml_(title) {
 }
 
 function onGasError(err) {
-  const msg = tErr((err && err.message) ? err.message : String(err || 'Error'));
+  const raw = (err && err.message) ? err.message : String(err || 'Error');
+  if (raw.includes('SESSION_EXPIRED') || raw.includes('UNAUTHORIZED')) {
+    doLogout();
+    return;
+  }
+  const msg = tErr(raw);
   document.getElementById('main-content').innerHTML = `<div class="card" role="alert" style="border-color:var(--danger);color:var(--danger);"><strong>Error:</strong> ${escapeHtml(msg)}</div>`;
 }
 
@@ -466,10 +493,60 @@ function loadServices() {
 }
 
 function renderServices_(res) {
+  const labelMap = {
+    Companyia: 'Companyia',
+    Data_Renovacio: 'Data de renovació',
+    Telefon_Sinistres: 'Telèfon d\'assistència / sinistres',
+    Empresa_Persona: 'Empresa o persona encarregada',
+    Frequencia: 'Freqüència i dia habitual',
+    Telefon: 'Telèfon de contacte'
+  };
+  const renderConfigList = (sec) => res.configItems
+    .filter(c => c.seccio === sec)
+    .map(c => `
+      <tr>
+        <td style="font-weight:600;width:34%;">${escapeHtml(labelMap[c.clau] || c.clau)}</td>
+        <td>${c.valor ? escapeHtml(c.valor) : '<span style="color:var(--muted);">—</span>'}</td>
+        <td style="color:var(--muted);font-size:12px;">${escapeHtml(c.notes)}</td>
+        ${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditService(${c.rowNumber}, '${escapeHtml(labelMap[c.clau] || c.clau)}', '${escapeHtml(c.valor)}', '${escapeHtml(c.notes)}')">✏️</button></td>` : ''}
+      </tr>
+    `).join('');
+
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navServices'))}
     <div class="card"><h3 style="margin-top:0;">Proveïdors</h3><div class="table-wrap"><table><thead><tr><th>Servei</th><th>Empresa / Nom</th><th>Telèfon</th><th>Notes</th></tr></thead><tbody>${res.proveidors.map(p => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td></tr>`).join('')}</tbody></table></div></div>
-    <div class="card"><h3 style="margin-top:0;">Neteja i Assegurança</h3><p class="badge badge-ok">${t('cleaningNote')}</p><div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Secció</th><th>Dada</th><th>Valor</th><th>Notes</th></tr></thead><tbody>${res.configItems.map(c => `<tr><td>${escapeHtml(c.seccio)}</td><td>${escapeHtml(c.clau)}</td><td>${escapeHtml(c.valor)}</td><td>${escapeHtml(c.notes)}</td></tr>`).join('')}</tbody></table></div><h4 style="margin-bottom:6px;">Documents Assegurança</h4><ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
+    <div class="card">
+      <h3 style="margin-top:0;">🧹 Neteja</h3>
+      <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;">🛡️ Assegurança</h3>
+      <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
+      <h4 style="margin:14px 0 6px;">Documents de la pòlissa</h4>
+      <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
+    </div>`;
+}
+
+function modalEditService(rowNumber, label, valor, notes) {
+  openModal(label, `
+    <form onsubmit="event.preventDefault(); submitServiceEdit(${rowNumber});">
+      <label for="m-srv-val">${escapeHtml(label)}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
+      <label for="m-srv-not">Notes</label><input id="m-srv-not" value="${escapeHtml(notes)}">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+function submitServiceEdit(rowNumber) {
+  const valor = document.getElementById('m-srv-val').value;
+  const notes = document.getElementById('m-srv-not').value;
+  closeModal();
+  google.script.run.withFailureHandler(onGasError).withSuccessHandler(() => {
+    showToast(t('savedOk'));
+    navigate('services', true);
+  }).updateServiceConfigRow(window.STATE.token, rowNumber, valor, notes);
 }
 
 // ---------- 7. ADMINISTRACIÓ ----------

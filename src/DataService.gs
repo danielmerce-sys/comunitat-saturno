@@ -388,8 +388,18 @@ function getServicesData(token) {
   const provSheet = getSheetByTrimmedName(CONFIG.SHEETS.PROVEIDORS);
   let proveidors = [];
   if (provSheet && provSheet.getLastRow() >= 2) {
-    const vals = provSheet.getRange(2, 1, provSheet.getLastRow() - 1, 6).getValues();
-    proveidors = vals
+    const provLastRow = Math.min(provSheet.getLastRow(), 60);
+    const allVals = provSheet.getRange(1, 1, provLastRow, 6).getValues();
+    let startIdx = 1;
+    for (let i = 0; i < Math.min(allVals.length, 6); i++) {
+      const joined = allVals[i].map(c => String(c || '').trim().toLowerCase()).join('|');
+      if (joined.includes('servicio') || joined.includes('servei')) {
+        startIdx = i + 1;
+        break;
+      }
+    }
+    proveidors = allVals
+      .slice(startIdx)
       .filter(r => r[1] || r[2])
       .map(r => ({
         servei: String(r[1] || ''),
