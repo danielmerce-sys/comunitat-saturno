@@ -302,14 +302,109 @@ async function loadDashboard() {
 }
 
 function renderDashboard_(res) {
+  const s = window.STATE.session || {};
+  const tr = window.STATE.cache.treasury || {};
+  const mt = window.STATE.cache.meetings || {};
+  const wk = window.STATE.cache.works || {};
+  const sv = window.STATE.cache.services || {};
+
+  // Càlcul econòmic de l'any més recent disponible
+  const movs = tr.movements || [];
+  let curYear = '';
+  movs.forEach(m => {
+    const p = parseDateDMY_(m.data);
+    if (p && p.y && (!curYear || p.y > curYear)) curYear = p.y;
+  });
+  let yIn = 0, yOut = 0;
+  movs.forEach(m => {
+    const p = parseDateDMY_(m.data);
+    if (!curYear || (p && p.y === curYear)) {
+      const v = Number(m.import) || 0;
+      if (v >= 0) yIn += v; else yOut += Math.abs(v);
+    }
+  });
+  const ySup = yIn - yOut;
+
+  // Última convocatòria i acta
+  const lastConv = (mt.convocatories || []).slice().sort((a, b) => b.name.localeCompare(a.name))[0];
+  const lastActa = (mt.actes || []).slice().sort((a, b) => b.name.localeCompare(a.name))[0];
+
+  // Obres actives
+  const activeWorks = (wk.works || []).filter(w => !['Pagat', 'Finalitzat'].includes(w.estat));
+
+  // Alertes per a la Junta
+  const alerts = [];
+  if (s.isBoard) {
+    if (res.bank.pendingReview > 0) {
+      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); window._trFilter='PEND'; navigate('treasury');">⚠️ Tens <strong>${res.bank.pendingReview}</strong> moviments bancaris pendents de revisar</a></li>`);
+    }
+    const insRen = (sv.configItems || []).find(c => c.clau === 'Data_Renovacio');
+    if (insRen && !insRen.valor) {
+      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); navigate('services');">📅 Falta indicar la data de renovació de l'assegurança a Serveis</a></li>`);
+    }
+    const propVeins = (res.topics || []).filter(tp => tp.prioritat === 'Proposta veí');
+    if (propVeins.length > 0) {
+      alerts.push(`<li><a href="#" onclick="event.preventDefault(); navigate('meetings');">💬 Hi ha <strong>${propVeins.length}</strong> propostes noves de veïns a Reunions</a></li>`);
+    }
+  }
+
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navDashboard'))}
+
+    ${alerts.length > 0 ? `<div class="card" style="border-color:#fcd34d;background:#fffbeb;"><h3 style="margin-top:0;color:#92400e;">🔔 Alertes de gestió</h3><ul style="margin:0;padding-left:18px;">${alerts.join('')}</ul></div>` : ''}
+
     <div class="grid-kpi">
-      <div class="card"><div class="kpi-label">${t('bankBalance')}</div><div class="kpi-val">${res.bank.saldo.toFixed(2)} €</div><div style="font-size:12px;color:var(--muted);">${escapeHtml(res.bank.lastDate)}</div></div>
-      <div class="card"><div class="kpi-label">${t('openTopics')}</div><div class="kpi-val">${res.openTopicsCount}</div></div>
-      <div class="card"><div class="kpi-label">${t('pendingReview')}</div><div class="kpi-val">${res.bank.pendingReview}</div></div>
+      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+        <div class="kpi-label">${t('bankBalance')}</div>
+        <div class="kpi-val">${res.bank.saldo.toFixed(2)} €</div>
+        <div style="font-size:12px;color:var(--muted);">${escapeHtml(res.bank.lastDate)}</div>
+      </div>
+      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+        <div class="kpi-label">Ingressos ${curYear || ''}</div>
+        <div class="kpi-val" style="color:var(--success);">+${yIn.toFixed(2)} €</div>
+      </div>
+      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+        <div class="kpi-label">Despeses ${curYear || ''}</div>
+        <div class="kpi-val" style="color:var(--danger);">-${yOut.toFixed(2)} €</div>
+      </div>
+      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+        <div class="kpi-label">${ySup >= 0 ? 'Superàvit' : 'Dèficit'} ${curYear || ''}</div>
+        <div class="kpi-val" style="color:${ySup >= 0 ? 'var(--success)' : 'var(--danger)'};">${ySup >= 0 ? '+' : ''}${ySup.toFixed(2)} €</div>
+      </div>
     </div>
-    <div class="card"><h3 style="margin-top:0;">${t('openTopics')}</h3>${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>Tema</th><th>Estat</th><th>Prioritat</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td><td>${escapeHtml(tp.prioritat)}</td></tr>`).join('')}</tbody></table></div>`}</div>
+
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div>
+        <div class="kpi-label" style="margin-bottom:2px;">El meu pis</div>
+        <div style="font-size:16px;font-weight:700;">🏠 ${escapeHtml(s.pis || '')} · ${escapeHtml(s.nom || '')}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" onclick="navigate('myflat')">Les meves dades</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="generateMyCert()">📄 ${t('downloadCert')}</button>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
+      <div class="card" style="margin-bottom:0;">
+        <h3 style="margin-top:0;">📝 Reunions i Neteja</h3>
+        <ul style="padding-left:18px;margin-bottom:10px;">
+          ${lastConv ? `<li><strong>Última convocatòria:</strong> <a href="${lastConv.url}" target="_blank" rel="noopener">${escapeHtml(lastConv.name)}</a></li>` : ''}
+          ${lastActa ? `<li><strong>Última acta:</strong> <a href="${lastActa.url}" target="_blank" rel="noopener">${escapeHtml(lastActa.name)}</a></li>` : ''}
+        </ul>
+        <p class="badge badge-ok" style="margin:0;">🧹 ${t('cleaningNote')}</p>
+      </div>
+
+      <div class="card" style="margin-bottom:0;">
+        <h3 style="margin-top:0;">🛠️ Obres actives (${activeWorks.length})</h3>
+        ${activeWorks.length === 0 ? '<p style="color:var(--muted);margin:0;">Cap obra en curs.</p>' : `<ul style="padding-left:18px;margin:0;">${activeWorks.slice(0, 4).map(w => `<li>${escapeHtml(w.titol)} <span class="badge">${escapeHtml(w.estat)}</span></li>`).join('')}</ul>`}
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h3 style="margin-top:0;">${t('openTopics')} (${res.openTopicsCount})</h3>
+      ${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>Tema</th><th>Estat</th><th>Prioritat</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td><td>${escapeHtml(tp.prioritat)}</td></tr>`).join('')}</tbody></table></div>`}
+    </div>
+
     <div class="card"><h3 style="margin-top:0;">${t('recentNotices')}</h3>${res.comunicats.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<ul>${res.comunicats.map(c => `<li><a href="${c.url}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a> (${c.updated})</li>`).join('')}</ul>`}</div>`;
 }
 
