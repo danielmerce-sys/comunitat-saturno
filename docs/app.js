@@ -476,7 +476,7 @@ function parseDateDMY_(str) {
 }
 
 function renderTreasury_(res) {
-  const cats = ['Quota / Ingrés', 'Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Taxes i Administració', 'Reformes i Reparacions', 'Altres'];
+  const cats = ['Quota / Ingrés', 'Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Manteniment bancari', 'Taxes i Administració', 'Reformes i Reparacions', 'Altres'];
   window._treasuryCats = cats;
 
   const allMovs = res.movements || [];

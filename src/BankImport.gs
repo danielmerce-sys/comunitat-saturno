@@ -22,6 +22,7 @@ function autoCategorizeMovement_(concepto, importe) {
   if (c.includes('SOREA') || c.includes('AIGÜES') || c.includes('AIGUES')) return 'Subministraments · Aigua';
   if (c.includes('VERONICA ANGEL') || c.includes('TRIA') || c.includes('NETEJA')) return 'Neteja';
   if (c.includes('CATALANA') || c.includes('SEGUR') || c.includes('ASSEGURAN')) return 'Assegurança';
+  if (c.includes('COMISI') || c.includes('COMISSI') || c.includes('MANTENIM') || c.includes('CAIXA') || c.includes('SERVEIS BANC')) return 'Manteniment bancari';
   if (c.includes('DIPUTACI') || c.includes('TAXA') || c.includes('AJUNTAMENT') || c.includes('EMBARG')) return 'Taxes i Administració';
   if (c.includes('SERVILLAR') || c.includes('PINTURA') || c.includes('OBRA') || c.includes('REPAR')) return 'Reformes i Reparacions';
   if (importe > 0) return 'Quota / Ingrés';
