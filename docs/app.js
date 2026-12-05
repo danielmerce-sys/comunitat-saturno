@@ -516,19 +516,30 @@ function renderTreasury_(res) {
     ? allMovs
     : allMovs.filter(m => { const p = parseDateDMY_(m.data); return p && p.y === selYear; });
 
-  let totalIn = 0, totalOut = 0;
+  const ORDINARY_CATS = new Set(['Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Manteniment bancari']);
+  let totalIn = 0, totalOut = 0, ordinaryOut = 0, extraOut = 0;
+  const activeMonths = new Set();
   const months = Array.from({ length: 12 }, () => ({ in: 0, out: 0 }));
   yearMovs.forEach(m => {
     const val = Number(m.import) || 0;
-    if (val >= 0) totalIn += val;
-    else totalOut += Math.abs(val);
+    if (val >= 0) {
+      totalIn += val;
+    } else {
+      const absV = Math.abs(val);
+      totalOut += absV;
+      if (ORDINARY_CATS.has(m.categoria)) ordinaryOut += absV;
+      else extraOut += absV;
+    }
     const p = parseDateDMY_(m.data);
     if (p && p.m >= 1 && p.m <= 12) {
+      activeMonths.add(`${p.y}-${p.m}`);
       if (val >= 0) months[p.m - 1].in += val;
       else months[p.m - 1].out += Math.abs(val);
     }
   });
   const surplus = totalIn - totalOut;
+  const ordinarySurplus = totalIn - ordinaryOut;
+  const avgMonthlyFixed = activeMonths.size > 0 ? (ordinaryOut / activeMonths.size) : 0;
   const maxBar = Math.max(1, ...months.map(x => Math.max(x.in, x.out)));
   const monthNames = t('monthsShort');
 
@@ -543,8 +554,10 @@ function renderTreasury_(res) {
     else byYear[y].out += Math.abs(val);
   });
 
-  // Filtre de taula
+  // Filtre de taula (inclou filtre per categoria clicable)
+  const catFilter = window._trCatFilter || null;
   const filteredMovs = yearMovs.filter(m => {
+    if (catFilter && (m.categoria || 'Altres') !== catFilter) return false;
     if (window._trFilter === 'PEND') return m.estat.includes('Pendent');
     if (window._trFilter === 'IN') return m.import >= 0;
     if (window._trFilter === 'OUT') return m.import < 0;
@@ -575,6 +588,22 @@ function renderTreasury_(res) {
       <div class="card">
         <div class="kpi-label">${surplus >= 0 ? t('surplus') : t('deficit')} (${selYear === 'ALL' ? 'Total' : selYear})</div>
         <div class="kpi-val" style="color:${surplus >= 0 ? 'var(--success)' : 'var(--danger)'};">${surplus >= 0 ? '+' : ''}${surplus.toFixed(2)} €</div>
+      </div>
+    </div>
+
+    <div class="grid-kpi">
+      <div class="card">
+        <div class="kpi-label">${t('ordinaryExpenses')}</div>
+        <div class="kpi-val" style="font-size:20px;">-${ordinaryOut.toFixed(2)} €</div>
+        <div style="font-size:12px;color:var(--muted);">${t('avgMonthlyFixed')}: ${avgMonthlyFixed.toFixed(2)} €</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">${t('extraordinaryExpenses')}</div>
+        <div class="kpi-val" style="font-size:20px;color:var(--warning);">-${extraOut.toFixed(2)} €</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">${t('ordinarySurplus')}</div>
+        <div class="kpi-val" style="font-size:20px;color:${ordinarySurplus >= 0 ? 'var(--success)' : 'var(--danger)'};">${ordinarySurplus >= 0 ? '+' : ''}${ordinarySurplus.toFixed(2)} €</div>
       </div>
     </div>
 
@@ -632,16 +661,21 @@ function renderTreasury_(res) {
       const catList = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
       if (catList.length === 0) return '';
       return `<div class="card">
-        <h3 style="margin-top:0;">${t('expensesByCategory')} (${selYear === 'ALL' ? t('filterAll') : selYear})</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 style="margin:0;">${t('expensesByCategory')} (${selYear === 'ALL' ? t('filterAll') : selYear})</h3>
+          ${catFilter ? `<button type="button" class="btn btn-sm" onclick="window._trCatFilter=null; renderTreasury_(window.STATE.cache.treasury);">✕ ${t('clearCatFilter')}</button>` : ''}
+        </div>
         ${catList.map(([cat, amt]) => {
           const pct = totalOut > 0 ? Math.round((amt / totalOut) * 100) : 0;
-          return `<div style="margin-bottom:10px;">
-            <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
-              <span><strong>${escapeHtml(tVal(cat))}</strong></span>
+          const isOrd = ORDINARY_CATS.has(cat);
+          const isSelected = catFilter === cat;
+          return `<div role="button" tabindex="0" onclick="window._trCatFilter=(window._trCatFilter==='${escapeHtml(cat)}'?null:'${escapeHtml(cat)}'); renderTreasury_(window.STATE.cache.treasury);" style="margin-bottom:10px;padding:6px 8px;border-radius:8px;cursor:pointer;border:1px solid ${isSelected ? 'var(--primary)' : 'transparent'};background:${isSelected ? '#eff6ff' : 'transparent'};">
+            <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;gap:8px;flex-wrap:wrap;">
+              <span><strong>${escapeHtml(tVal(cat))}</strong> <span class="badge" style="font-size:10px;padding:1px 6px;">${isOrd ? t('tagOrdinary') : t('tagExtra')}</span></span>
               <span>-${amt.toFixed(2)} € (${pct}%)</span>
             </div>
             <div style="height:8px;background:#f1f5f9;border-radius:999px;overflow:hidden;">
-              <div style="height:100%;width:${pct}%;background:#dc2626;border-radius:999px;"></div>
+              <div style="height:100%;width:${pct}%;background:${isOrd ? '#2563eb' : '#d97706'};border-radius:999px;"></div>
             </div>
           </div>`;
         }).join('')}
@@ -649,7 +683,7 @@ function renderTreasury_(res) {
     })()}
 
     <div class="card">
-      <h3 style="margin-top:0;">${t('bankMovements')} (${filteredMovs.length})</h3>
+      <h3 style="margin-top:0;">${t('bankMovements')} (${filteredMovs.length})${catFilter ? ` · <span class="badge">${escapeHtml(tVal(catFilter))}</span>` : ''}</h3>
       <div class="filter-pills">
         <button type="button" class="pill-btn ${window._trFilter === 'ALL' ? 'active' : ''}" onclick="window._trFilter='ALL'; renderTreasury_(window.STATE.cache.treasury);">${t('filterAll')}</button>
         <button type="button" class="pill-btn ${window._trFilter === 'PEND' ? 'active' : ''}" onclick="window._trFilter='PEND'; renderTreasury_(window.STATE.cache.treasury);">${t('filterPend')}</button>
