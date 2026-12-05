@@ -220,3 +220,39 @@ function tErr(codeOrMsg) {
   const lang = window.STATE ? window.STATE.lang : 'ca';
   return (I18N[lang] && I18N[lang][key]) || codeOrMsg;
 }
+
+const VAL_ES = {
+  'Quota / Ingrés': 'Cuota / Ingreso',
+  'Neteja': 'Limpieza',
+  'Subministraments · Llum': 'Suministros · Luz',
+  'Subministraments · Aigua': 'Suministros · Agua',
+  'Assegurança': 'Seguro',
+  'Manteniment bancari': 'Mantenimiento bancario',
+  'Taxes i Administració': 'Tasas y Administración',
+  'Reformes i Reparacions': 'Reformas y Reparaciones',
+  'Altres': 'Otros',
+  'Conciliat': 'Conciliado',
+  'Pendent de revisar': 'Pendiente de revisar',
+  'Obert': 'Abierto',
+  'Resolt': 'Resuelto',
+  'Pressupost': 'Presupuesto',
+  'Aprovat': 'Aprobado',
+  'En curs': 'En curso',
+  'Finalitzat': 'Finalizado',
+  'Pagat': 'Pagado',
+  'Proposta veí': 'Propuesta vecino',
+  'Mitjana': 'Media',
+  'Alta': 'Alta',
+  'Baixa': 'Baja',
+  'Veí': 'Vecino',
+  'President': 'Presidente',
+  'Secretari': 'Secretario',
+  'Ingrés': 'Ingreso',
+  'Despesa': 'Gasto'
+};
+
+function tVal(val) {
+  const s = String(val || '');
+  if (!window.STATE || window.STATE.lang !== 'es') return s;
+  return VAL_ES[s] || s;
+}

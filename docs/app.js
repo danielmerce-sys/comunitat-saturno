@@ -403,13 +403,13 @@ function renderDashboard_(res) {
 
       <div class="card" style="margin-bottom:0;">
         <h3 style="margin-top:0;">🛠️ ${t('activeWorks')} (${activeWorks.length})</h3>
-        ${activeWorks.length === 0 ? `<p style="color:var(--muted);margin:0;">${t('noActiveWorks')}</p>` : `<ul style="padding-left:18px;margin:0;">${activeWorks.slice(0, 4).map(w => `<li>${escapeHtml(w.titol)} <span class="badge">${escapeHtml(w.estat)}</span></li>`).join('')}</ul>`}
+        ${activeWorks.length === 0 ? `<p style="color:var(--muted);margin:0;">${t('noActiveWorks')}</p>` : `<ul style="padding-left:18px;margin:0;">${activeWorks.slice(0, 4).map(w => `<li>${escapeHtml(w.titol)} <span class="badge">${escapeHtml(tVal(w.estat))}</span></li>`).join('')}</ul>`}
       </div>
     </div>
 
     <div class="card" style="margin-top:16px;">
       <h3 style="margin-top:0;">${t('openTopics')} (${res.openTopicsCount})</h3>
-      ${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>${t('colTitle')}</th><th>${t('colStatus')}</th><th>${t('colPriority')}</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td><td>${escapeHtml(tp.prioritat)}</td></tr>`).join('')}</tbody></table></div>`}
+      ${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>${t('colTitle')}</th><th>${t('colStatus')}</th><th>${t('colPriority')}</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td><td>${escapeHtml(tVal(tp.prioritat))}</td></tr>`).join('')}</tbody></table></div>`}
     </div>
 
     <div class="card"><h3 style="margin-top:0;">${t('recentNotices')}</h3>${res.comunicats.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<ul>${res.comunicats.map(c => `<li><a href="${c.url}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a> (${c.updated})</li>`).join('')}</ul>`}</div>`;
@@ -637,7 +637,7 @@ function renderTreasury_(res) {
           const pct = totalOut > 0 ? Math.round((amt / totalOut) * 100) : 0;
           return `<div style="margin-bottom:10px;">
             <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
-              <span><strong>${escapeHtml(cat)}</strong></span>
+              <span><strong>${escapeHtml(tVal(cat))}</strong></span>
               <span>-${amt.toFixed(2)} € (${pct}%)</span>
             </div>
             <div style="height:8px;background:#f1f5f9;border-radius:999px;overflow:hidden;">
@@ -661,8 +661,8 @@ function renderTreasury_(res) {
         <tbody>${filteredMovs.slice(0, 80).map(m => {
           const isPend = m.estat.includes('Pendent');
           const catCell = res.isBoard
-            ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select>`
-            : escapeHtml(m.categoria);
+            ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('')}</select>`
+            : escapeHtml(tVal(m.categoria));
           const actionCell = res.isBoard
             ? `<td style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm" style="background:#dcfce7;border-color:#86efac;color:#166534;" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar">✓</button>` : ''}<button type="button" class="btn btn-sm" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">✏️</button></td>`
             : '';
@@ -673,7 +673,7 @@ function renderTreasury_(res) {
             <td>${m.saldo.toFixed(2)} €</td>
             <td>${catCell}</td>
             <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
-            <td><span class="badge ${isPend ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td>
+            <td><span class="badge ${isPend ? 'badge-warn' : 'badge-ok'}">${escapeHtml(tVal(m.estat))}</span></td>
             ${actionCell}
           </tr>`;
         }).join('')}</tbody></table>
@@ -711,16 +711,16 @@ function modalReviewMovement(idHash) {
   const m = window.STATE.cache.treasury.movements.find(x => x.idHash === idHash);
   if (!m) return;
   const cats = window._treasuryCats || ['Altres'];
-  const catOpts = cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+  const catOpts = cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('');
   openModal(t('reviewMovement'), `
-    <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(m.data)} · <strong>${escapeHtml(m.concepte)}</strong> (${m.import.toFixed(2)} €)</p>
+    <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(formatDateShort_(m.data))} · <strong>${escapeHtml(m.concepte)}</strong> (${m.import.toFixed(2)} €)</p>
     <form onsubmit="event.preventDefault(); submitReviewMovement('${escapeHtml(m.idHash)}');">
       <label for="m-mv-cat">${t('colCategory')}</label>
       <select id="m-mv-cat">${catOpts}</select>
       <label for="m-mv-est">${t('colStatus')}</label>
       <select id="m-mv-est">
-        <option value="Conciliat" ${m.estat === 'Conciliat' ? 'selected' : ''}>Conciliat</option>
-        <option value="Pendent de revisar" ${m.estat.includes('Pendent') ? 'selected' : ''}>Pendent de revisar</option>
+        <option value="Conciliat" ${m.estat === 'Conciliat' ? 'selected' : ''}>${escapeHtml(tVal('Conciliat'))}</option>
+        <option value="Pendent de revisar" ${m.estat.includes('Pendent') ? 'selected' : ''}>${escapeHtml(tVal('Pendent de revisar'))}</option>
       </select>
       <label for="m-mv-ref">${t('refLabel')}</label>
       <input id="m-mv-ref" value="${escapeHtml(m.referencia)}" placeholder="Pis 4-1 / Fra. 130-23">
@@ -795,7 +795,7 @@ function renderMeetings_(res) {
     ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;flex-wrap:wrap;"><button type="button" class="btn btn-primary" onclick="modalNewConvocatoria()">+ ${t('newConvocatoria')}</button><button type="button" class="btn" onclick="modalNewActa()">+ ${t('newActa')}</button></div>` : ''}
     <div class="card"><h3 style="margin-top:0;">${t('convAndActes')}</h3><ul>${res.convocatories.concat(res.actes).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>
     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><h3 style="margin:0;">${t('pendingTopics')}</h3><button type="button" class="btn btn-sm" onclick="modalNewTopic()">+ ${t('proposeTopic')}</button></div>
-    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>${t('colTitle')}</th><th>${t('colProposedBy')}</th><th>${t('colStatus')}</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td>${escapeHtml(tp.proposatPer)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td></tr>`).join('')}</tbody></table></div></div>
+    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>${t('colTitle')}</th><th>${t('colProposedBy')}</th><th>${t('colStatus')}</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td>${escapeHtml(tp.proposatPer)}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><h3 style="margin-top:0;">${t('noticesAndRules')}</h3><ul>${res.altresDocs.concat(res.comunicats).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
 }
 
@@ -1017,7 +1017,7 @@ function renderAdmin_(res) {
     ${toolbarHtml_(t('navAdmin'))}
     <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-primary" href="${res.sheetUrl}" target="_blank" rel="noopener">📊 ${t('openMasterSheet')}</a><a class="btn" href="${res.driveUrl}" target="_blank" rel="noopener">📁 ${t('openDriveFolder')}</a></div>
     <div class="card"><h3 style="margin-top:0;">${t('ownersDirectory')}</h3><div class="table-wrap"><table><thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th><th>${t('email')}</th><th>${t('phone')}</th><th>${t('colRole')}</th><th>PIN</th><th>${t('colActions')}</th></tr></thead><tbody>
-    ${res.owners.map(o => `<tr><td>${escapeHtml(o.pis)}</td><td>${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td>${escapeHtml(o.correu)}</td><td>${escapeHtml(o.telefon)}</td><td><select aria-label="Rol ${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>Veí</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>President</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>Secretari</option></select></td><td>${o.hasPin ? '✅' : '—'}</td><td><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">${t('setPinBtn')}</button></td></tr>`).join('')}
+    ${res.owners.map(o => `<tr><td>${escapeHtml(o.pis)}</td><td>${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td>${escapeHtml(o.correu)}</td><td>${escapeHtml(o.telefon)}</td><td><select aria-label="Rol ${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td>${o.hasPin ? '✅' : '—'}</td><td><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">${t('setPinBtn')}</button></td></tr>`).join('')}
     </tbody></table></div></div>`;
 }
 
