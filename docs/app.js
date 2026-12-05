@@ -654,12 +654,25 @@ async function submitReviewMovement(idHash) {
   const estat = document.getElementById('m-mv-est').value;
   const referencia = document.getElementById('m-mv-ref').value.trim();
   closeModal();
+  showToast(t('loading'));
   try {
     await callApi('updateBankMovement', window.STATE.token, idHash, categoria, estat, referencia);
+    const movs = (window.STATE.cache.treasury && window.STATE.cache.treasury.movements) || [];
+    const target = movs.find(x => x.idHash === idHash);
+    if (target) {
+      target.categoria = categoria;
+      target.estat = estat;
+      target.referencia = referencia;
+    }
+    if (window.STATE.cache.dashboard && window.STATE.cache.dashboard.bank) {
+      window.STATE.cache.dashboard.bank.pendingReview = movs.filter(x => String(x.estat || '').toLowerCase().includes('pendent')).length;
+    }
+    try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
     showToast(t('savedOk'));
-    delete window.STATE.cache.dashboard;
-    navigate('treasury', true);
-  } catch (err) { onGasError(err); }
+    renderTreasury_(window.STATE.cache.treasury);
+  } catch (err) {
+    onGasError(err);
+  }
 }
 
 function uploadBankCsv() {
