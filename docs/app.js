@@ -616,20 +616,54 @@ function renderTreasury_(res) {
         <button type="button" class="pill-btn ${window._trFilter === 'OUT' ? 'active' : ''}" onclick="window._trFilter='OUT'; renderTreasury_(window.STATE.cache.treasury);">${t('expenses')}</button>
       </div>
       <div class="table-wrap">
-        <table><thead><tr><th>${t('colDate')}</th><th>${t('colConcept')}</th><th>${t('colAmount')}</th><th>${t('colBalance')}</th><th>${t('colCategory')}</th><th>${t('colRef')}</th><th>${t('colStatus')}</th>${res.isBoard ? '<th></th>' : ''}</tr></thead>
-        <tbody>${filteredMovs.slice(0, 80).map(m => `<tr>
-          <td>${escapeHtml(m.data)}</td>
-          <td>${escapeHtml(m.concepte)}</td>
-          <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
-          <td>${m.saldo.toFixed(2)} €</td>
-          <td>${escapeHtml(m.categoria)}</td>
-          <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
-          <td><span class="badge ${m.estat.includes('Pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td>
-          ${res.isBoard ? `<td><button type="button" class="btn btn-sm" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">✏️</button></td>` : ''}
-        </tr>`).join('')}</tbody></table>
+        <table><thead><tr><th>${t('colDate')}</th><th>${t('colConcept')}</th><th>${t('colAmount')}</th><th>${t('colBalance')}</th><th>${t('colCategory')}</th><th>${t('colRef')}</th><th>${t('colStatus')}</th>${res.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead>
+        <tbody>${filteredMovs.slice(0, 80).map(m => {
+          const isPend = m.estat.includes('Pendent');
+          const catCell = res.isBoard
+            ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select>`
+            : escapeHtml(m.categoria);
+          const actionCell = res.isBoard
+            ? `<td style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm" style="background:#dcfce7;border-color:#86efac;color:#166534;" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar">✓</button>` : ''}<button type="button" class="btn btn-sm" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">✏️</button></td>`
+            : '';
+          return `<tr>
+            <td>${escapeHtml(m.data)}</td>
+            <td>${escapeHtml(m.concepte)}</td>
+            <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
+            <td>${m.saldo.toFixed(2)} €</td>
+            <td>${catCell}</td>
+            <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
+            <td><span class="badge ${isPend ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td>
+            ${actionCell}
+          </tr>`;
+        }).join('')}</tbody></table>
       </div>
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('taxesBankDocs')}</h3><ul>${res.taxesFiles.concat(res.bancoFiles).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
+}
+
+async function quickUpdateMovement(idHash, newCat, newStat) {
+  const movs = (window.STATE.cache.treasury && window.STATE.cache.treasury.movements) || [];
+  const target = movs.find(x => x.idHash === idHash);
+  if (!target) return;
+  const categoria = newCat !== null ? newCat : target.categoria;
+  const estat = newStat !== null ? newStat : target.estat;
+  const referencia = target.referencia || '';
+
+  // Actualització immediata en pantalla i memòria
+  target.categoria = categoria;
+  target.estat = estat;
+  if (window.STATE.cache.dashboard && window.STATE.cache.dashboard.bank) {
+    window.STATE.cache.dashboard.bank.pendingReview = movs.filter(x => String(x.estat || '').toLowerCase().includes('pendent')).length;
+  }
+  try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
+  renderTreasury_(window.STATE.cache.treasury);
+
+  try {
+    await callApi('updateBankMovement', window.STATE.token, idHash, categoria, estat, referencia);
+    showToast(t('savedOk'));
+  } catch (err) {
+    onGasError(err);
+  }
 }
 
 function modalReviewMovement(idHash) {
