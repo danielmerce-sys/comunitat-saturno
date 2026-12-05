@@ -220,25 +220,35 @@ function getTreasuryData(token, yearSuffix) {
   }
 
   // Quotes (Ingresos XX)
+  const ss = getMasterSpreadsheet();
+  const availableQuotaYears = ss.getSheets()
+    .map(s => s.getName().trim())
+    .filter(n => /^Ingresos\s+\d{2}$/i.test(n))
+    .map(n => n.replace(/^Ingresos\s+/i, '').trim())
+    .sort((a, b) => b.localeCompare(a));
+
   const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
   let quotas = [];
   if (ingSheet && ingSheet.getLastRow() >= 3) {
+    const ingLastRow = Math.min(ingSheet.getLastRow(), 60);
     const lastCol = Math.min(ingSheet.getLastColumn(), 17);
     const headers = ingSheet.getRange(2, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
-    const rows = ingSheet.getRange(3, 1, ingSheet.getLastRow() - 2, lastCol).getValues();
-    quotas = rows
-      .filter(r => r[1])
-      .map((r, idx) => ({
+    const rows = ingSheet.getRange(3, 1, ingLastRow - 2, lastCol).getValues();
+    rows.forEach((r, idx) => {
+      const pis = String(r[1] || '').trim();
+      if (!pis || pis.toLowerCase().includes('total')) return;
+      quotas.push({
         rowNumber: idx + 3,
-        pis: String(r[1] || ''),
-        nom: String(r[2] || ''),
+        pis,
+        nom: String(r[2] || '').trim(),
         months: headers.slice(3, 15).map((m, mIdx) => ({
           label: m,
           colIndex: mIdx + 4,
-          val: r[mIdx + 3] !== undefined ? String(r[mIdx + 3]) : ''
+          val: r[mIdx + 3] !== undefined && r[mIdx + 3] !== null ? String(r[mIdx + 3]).trim() : ''
         })),
-        total: r[16] !== undefined ? String(r[16]) : ''
-      }));
+        total: r[16] !== undefined && r[16] !== null ? String(r[16]).trim() : ''
+      });
+    });
   }
 
   const bancoFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.BANCO, 0);
@@ -249,10 +259,52 @@ function getTreasuryData(token, yearSuffix) {
     isBoard: session.isBoard,
     bank: getLatestBankBalance_(),
     movements,
+    quotaYear: yr,
+    availableQuotaYears,
     quotas,
     bancoFiles,
     taxesFiles
   };
+}
+
+function updateQuotaCell(token, yearSuffix, rowNumber, colIndex, value) {
+  requireBoard_(token);
+  const yr = String(yearSuffix || '26');
+  const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+  if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
+  const row = Number(rowNumber);
+  const col = Number(colIndex);
+  const raw = String(value === undefined || value === null ? '' : value).trim();
+  const num = Number(raw.replace(',', '.'));
+  const cellVal = (raw !== '' && !isNaN(num)) ? num : raw;
+  ingSheet.getRange(row, col).setValue(cellVal);
+  ingSheet.getRange(row, 17).setFormula(`=SUM(D${row}:O${row})`);
+  SpreadsheetApp.flush();
+  return { ok: true, total: ingSheet.getRange(row, 17).getValue() };
+}
+
+function createQuotaYearSheet(token, yearSuffix) {
+  requireBoard_(token);
+  const yr = String(yearSuffix || '26').trim();
+  if (!/^\d{2}$/.test(yr)) throw new Error('Format d\'any invàlid (ex: 26).');
+  const existing = getSheetByTrimmedName('Ingresos ' + yr);
+  if (existing) return { ok: true, alreadyExists: true };
+
+  const ss = getMasterSpreadsheet();
+  const sheet = ss.insertSheet('Ingresos ' + yr);
+  sheet.getRange('C1').setValue('Ingresos 20' + yr).setFontWeight('bold');
+  const headers = ['Pis', 'Nom', 'Gener', 'Febrer', 'Març', 'Abril', 'Maig', 'Juny', 'Juliol', 'Agost', 'Setembre', 'Octubre', 'Novembre', 'Desembre', '', 'Total'];
+  sheet.getRange(2, 2, 1, headers.length).setValues([headers]).setFontWeight('bold');
+
+  const owners = getOwnerTable_().rows.filter(r => r.pis);
+  owners.forEach((o, i) => {
+    const row = i + 3;
+    sheet.getRange(row, 2, 1, 2).setValues([[o.pis, `${o.nom} ${o.cognoms}`.trim()]]);
+    sheet.getRange(row, 17).setFormula(`=SUM(D${row}:O${row})`);
+  });
+  sheet.setFrozenRows(2);
+  SpreadsheetApp.flush();
+  return { ok: true };
 }
 
 function updateBankMovement(token, idHash, categoria, estat, referencia) {
@@ -264,6 +316,7 @@ function updateBankMovement(token, idHash, categoria, estat, referencia) {
   if (idx === -1) throw new Error('Moviment no trobat.');
   const row = idx + 2;
   sheet.getRange(row, 7, 1, 3).setValues([[categoria, estat, referencia]]);
+  SpreadsheetApp.flush();
   return { ok: true };
 }
 

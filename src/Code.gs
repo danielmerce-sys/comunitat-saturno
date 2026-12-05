@@ -37,6 +37,8 @@ function doPost(e) {
     updateMyProfile: updateMyProfile,
     createCorrentPagamentCertificat: createCorrentPagamentCertificat,
     getTreasuryData: getTreasuryData,
+    updateQuotaCell: updateQuotaCell,
+    createQuotaYearSheet: createQuotaYearSheet,
     importCaixaBankCsvText: importCaixaBankCsvText,
     processPendingBankFolder: processPendingBankFolder,
     updateBankMovement: updateBankMovement,

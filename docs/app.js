@@ -564,8 +564,21 @@ function renderTreasury_(res) {
     return true;
   });
 
+  if (!window._trTab) window._trTab = 'MOVS';
+  const subTabsHtml = `
+    <div class="filter-pills" style="margin-bottom:14px;">
+      <button type="button" class="pill-btn ${window._trTab === 'MOVS' ? 'active' : ''}" onclick="window._trTab='MOVS'; renderTreasury_(window.STATE.cache.treasury);">📊 ${t('tabMovements')}</button>
+      <button type="button" class="pill-btn ${window._trTab === 'QUOTAS' ? 'active' : ''}" onclick="window._trTab='QUOTAS'; renderTreasury_(window.STATE.cache.treasury);">🏠 ${t('tabQuotas')}</button>
+    </div>`;
+
+  if (window._trTab === 'QUOTAS') {
+    renderQuotasTab_(res, subTabsHtml);
+    return;
+  }
+
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navTreasury'))}
+    ${subTabsHtml}
     ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><input type="file" id="csv-file-input" accept=".csv" aria-label="CSV CaixaBankNow" style="width:auto;margin:0;"><button type="button" class="btn btn-primary" onclick="uploadBankCsv()">⬆️ ${t('importCsv')}</button><button type="button" class="btn" onclick="syncBankFolder()">📁 ${t('processFolder')}</button></div>` : ''}
 
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
@@ -739,6 +752,108 @@ async function quickUpdateMovement(idHash, newCat, newStat) {
   } catch (err) {
     onGasError(err);
   }
+}
+
+function renderQuotasTab_(res, subTabsHtml) {
+  const yr = res.quotaYear || '26';
+  const avail = res.availableQuotaYears || [];
+  const allYrChoices = Array.from(new Set(['26', '25', ...avail])).sort((a, b) => b.localeCompare(a));
+  const quotas = res.quotas || [];
+
+  // Trimestres: T1 = Gener (idx 0, col 4), T2 = Abril (idx 3, col 7), T3 = Juliol (idx 6, col 10), T4 = Octubre (idx 9, col 13)
+  const qDefs = [
+    { label: 'T1 (Gen)', idx: 0, col: 4 },
+    { label: 'T2 (Abr)', idx: 3, col: 7 },
+    { label: 'T3 (Jul)', idx: 6, col: 10 },
+    { label: 'T4 (Oct)', idx: 9, col: 13 }
+  ];
+
+  let totalCobrat = 0, pisosOk = 0, quotesPendents = 0;
+  quotas.forEach(q => {
+    const rowSum = Number(String(q.total || '0').replace(',', '.')) || 0;
+    totalCobrat += rowSum;
+    let paidCount = 0;
+    qDefs.forEach(d => {
+      const m = q.months[d.idx];
+      if (m && m.val !== '') paidCount++;
+      else quotesPendents++;
+    });
+    if (paidCount === 4) pisosOk++;
+  });
+
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navTreasury'))}
+    ${subTabsHtml}
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+      <label for="q-year-sel" style="margin:0;">${t('yearLabel')}</label>
+      <select id="q-year-sel" onchange="loadTreasury(this.value)" style="width:auto;margin:0;min-height:34px;">
+        ${allYrChoices.map(y => `<option value="${y}" ${yr === y ? 'selected' : ''}>20${y}</option>`).join('')}
+      </select>
+      ${res.isBoard && quotas.length === 0 ? `<button type="button" class="btn btn-sm btn-primary" onclick="createQuotaYear_('${yr}')">+ ${t('createQuotaYear')} 20${yr}</button>` : ''}
+    </div>
+
+    ${quotas.length === 0 ? `<div class="card"><p style="margin:0;color:var(--muted);">${t('noQuotaSheet')}</p></div>` : `
+      <div class="grid-kpi">
+        <div class="card"><div class="kpi-label">${t('totalCollected')} (20${yr})</div><div class="kpi-val" style="color:var(--success);">${totalCobrat.toFixed(2)} €</div></div>
+        <div class="card"><div class="kpi-label">${t('paidFlats')}</div><div class="kpi-val">${pisosOk} / ${quotas.length}</div></div>
+        <div class="card"><div class="kpi-label">${t('pendingQuotas')}</div><div class="kpi-val" style="color:${quotesPendents > 0 ? 'var(--warning)' : 'var(--success)'};">${quotesPendents}</div></div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th>${qDefs.map(d => `<th>${d.label}</th>`).join('')}<th>Total</th></tr></thead>
+            <tbody>
+              ${quotas.map(q => `<tr>
+                <td><strong>${escapeHtml(q.pis)}</strong></td>
+                <td>${escapeHtml(q.nom)}</td>
+                ${qDefs.map(d => {
+                  const m = q.months[d.idx] || { val: '', colIndex: d.col };
+                  const v = m.val || '';
+                  const cls = v ? 'badge-ok' : 'badge-warn';
+                  const txt = v ? (isNaN(Number(v)) ? v : `${v} €`) : '—';
+                  return res.isBoard
+                    ? `<td><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" onclick="modalEditQuota_('${yr}', ${q.rowNumber}, ${d.col}, '${escapeHtml(q.pis)}', '${d.label}', '${escapeHtml(v)}')">${escapeHtml(txt)}</button></td>`
+                    : `<td><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
+                }).join('')}
+                <td><strong>${escapeHtml(q.total || '0')} €</strong></td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `}`;
+}
+
+function modalEditQuota_(yr, rowNumber, colIndex, pis, label, currentVal) {
+  openModal(`${t('editQuotaTitle')} · ${pis} (${label})`, `
+    <form onsubmit="event.preventDefault(); submitQuotaEdit_('${yr}', ${rowNumber}, ${colIndex});">
+      <label for="m-qt-val">${t('quotaAmountHint')}</label>
+      <input id="m-qt-val" value="${escapeHtml(currentVal)}" placeholder="180">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitQuotaEdit_(yr, rowNumber, colIndex) {
+  const val = document.getElementById('m-qt-val').value;
+  closeModal();
+  showToast(t('loading'));
+  try {
+    await callApi('updateQuotaCell', window.STATE.token, yr, rowNumber, colIndex, val);
+    showToast(t('savedOk'));
+    loadTreasury(yr);
+  } catch (err) { onGasError(err); }
+}
+
+async function createQuotaYear_(yr) {
+  showToast(t('loading'));
+  try {
+    await callApi('createQuotaYearSheet', window.STATE.token, yr);
+    showToast(t('savedOk'));
+    loadTreasury(yr);
+  } catch (err) { onGasError(err); }
 }
 
 function modalReviewMovement(idHash) {
