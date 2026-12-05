@@ -1,5 +1,5 @@
-// Enganxa aquí la URL /exec de la teva Web App d'Apps Script per a tots els veïns (o desa-la des de la pantalla d'accés)
-const DEFAULT_API_URL = '';
+// URL /exec de la Web App d'Apps Script fixada per a tots els veïns
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzeTQCupLzaogreojsKgqzPlKFtAlot_KIRKNLCJRRTC-uJXqp5QUywBWzDTUQhf-a14w/exec';
 
 window.STATE = { token: null, session: null, lang: 'ca', activeNav: 'dashboard', cache: {} };
 
