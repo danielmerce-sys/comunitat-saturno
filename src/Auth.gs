@@ -16,36 +16,49 @@ function getOwnerTable_() {
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.PROPIETARIS);
   if (!sheet) throw new Error('No s\'ha trobat la pestanya Propietaris.');
 
-  const lastRow = sheet.getLastRow();
-  const lastCol = sheet.getLastColumn();
+  const lastRow = Math.min(sheet.getLastRow(), 80);
+  const lastCol = Math.min(sheet.getLastColumn(), 20);
   if (lastRow < 2) return { sheet, colMap: {}, rows: [] };
 
-  const headers = sheet.getRange(2, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+  const maxScan = Math.min(lastRow, 10);
+  let headerRow = 2;
+  for (let r = 1; r <= maxScan; r++) {
+    const vals = sheet.getRange(r, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+    if (vals.includes('Pis') && vals.includes('Correu')) {
+      headerRow = r;
+      break;
+    }
+  }
+
+  const headers = sheet.getRange(headerRow, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
   const colMap = {};
   headers.forEach((h, idx) => {
     if (h) colMap[h] = idx; // 0-based index
   });
 
-  const data = lastRow >= 3 ? sheet.getRange(3, 1, lastRow - 2, lastCol).getValues() : [];
-  const rows = data.map((r, i) => ({
-    rowNumber: i + 3,
-    pis: colMap['Pis'] !== undefined ? String(r[colMap['Pis']] || '').trim() : '',
-    nom: colMap['Nom'] !== undefined ? String(r[colMap['Nom']] || '').trim() : '',
-    cognoms: colMap['Cognoms'] !== undefined ? String(r[colMap['Cognoms']] || '').trim() : '',
-    correu: colMap['Correu'] !== undefined ? String(r[colMap['Correu']] || '').trim().toLowerCase() : '',
-    telefon: colMap['Telèfon'] !== undefined ? String(r[colMap['Telèfon']] || '').trim() : '',
-    rol: colMap['Rol'] !== undefined ? String(r[colMap['Rol']] || '').trim() : '',
-    pinHash: colMap['PIN_Hash'] !== undefined ? String(r[colMap['PIN_Hash']] || '').trim() : '',
-    idioma: colMap['Idioma'] !== undefined ? String(r[colMap['Idioma']] || '').trim().toLowerCase() : '',
-    actiu: colMap['Actiu'] !== undefined ? String(r[colMap['Actiu']] || '').trim() : ''
-  }));
+  const dataStart = headerRow + 1;
+  const data = lastRow >= dataStart ? sheet.getRange(dataStart, 1, lastRow - headerRow, lastCol).getValues() : [];
+  const rows = data
+    .map((r, i) => ({
+      rowNumber: i + dataStart,
+      pis: colMap['Pis'] !== undefined ? String(r[colMap['Pis']] || '').trim() : '',
+      nom: colMap['Nom'] !== undefined ? String(r[colMap['Nom']] || '').trim() : '',
+      cognoms: colMap['Cognoms'] !== undefined ? String(r[colMap['Cognoms']] || '').trim() : '',
+      correu: colMap['Correu'] !== undefined ? String(r[colMap['Correu']] || '').trim().toLowerCase() : '',
+      telefon: colMap['Telèfon'] !== undefined ? String(r[colMap['Telèfon']] || '').trim() : '',
+      rol: colMap['Rol'] !== undefined ? String(r[colMap['Rol']] || '').trim() : '',
+      pinHash: colMap['PIN_Hash'] !== undefined ? String(r[colMap['PIN_Hash']] || '').trim() : '',
+      idioma: colMap['Idioma'] !== undefined ? String(r[colMap['Idioma']] || '').trim().toLowerCase() : '',
+      actiu: colMap['Actiu'] !== undefined ? String(r[colMap['Actiu']] || '').trim() : ''
+    }))
+    .filter(row => row.pis || row.correu || row.nom);
 
   return { sheet, colMap, rows };
 }
 
 function isBoardRole_(rol) {
   const r = String(rol || '').trim().toLowerCase();
-  return r === 'president' || r === 'presidente' || r === 'secretari' || r === 'secretario';
+  return ['president', 'presidente', 'presidenta', 'secretari', 'secretario', 'secretaria', 'secretària'].includes(r);
 }
 
 function findOwnerByEmail_(email) {
@@ -101,17 +114,25 @@ function loginWithPin(email, pinOrCode) {
     return { ok: false, error: 'USER_INACTIVE' };
   }
 
-  const candidateHash = hashText_(String(pinOrCode || '').trim());
   const cache = CacheService.getScriptCache();
+  const failKey = 'fail_' + owner.matchedEmail;
+  const fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) {
+    return { ok: false, error: 'TOO_MANY_ATTEMPTS' };
+  }
+
+  const candidateHash = hashText_(String(pinOrCode || '').trim());
   const otpHash = cache.get('otp_' + owner.matchedEmail);
 
   const validPermanent = owner.pinHash && owner.pinHash === candidateHash;
   const validOtp = otpHash && otpHash === candidateHash;
 
   if (!validPermanent && !validOtp) {
+    cache.put(failKey, String(fails + 1), 300); // 5 minuts de bloqueig al 5è intent
     return { ok: false, error: 'INVALID_PIN' };
   }
 
+  cache.remove(failKey);
   if (validOtp) {
     cache.remove('otp_' + owner.matchedEmail);
   }

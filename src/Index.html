@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="ca">
 <head>
   <base target="_top">
   <meta charset="utf-8">
@@ -7,31 +7,38 @@
 </head>
 <body>
   <!-- LOGIN -->
-  <div id="login-view" class="login-wrap">
-    <div class="login-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <span style="font-weight:700;color:var(--primary);">🏢 Comunitat Saturno</span>
-        <div class="lang-switch">
-          <button id="login-lang-ca" onclick="switchLoginLang('ca')" class="active">CA</button>
-          <button id="login-lang-es" onclick="switchLoginLang('es')">ES</button>
+  <main id="login-view" class="login-wrap">
+    <section class="login-card" aria-labelledby="lbl-login-title">
+      <div class="login-header">
+        <span class="brand-pill">🏢 Comunitat Saturno</span>
+        <div class="lang-switch" role="group" aria-label="Idioma">
+          <button type="button" id="login-lang-ca" onclick="switchLoginLang('ca')" class="active" aria-pressed="true">CA</button>
+          <button type="button" id="login-lang-es" onclick="switchLoginLang('es')" aria-pressed="false">ES</button>
         </div>
       </div>
+
       <h1 id="lbl-login-title">Accés al Portal de Veïns</h1>
       <p class="sub" id="lbl-login-sub">Introdueix el teu correu registrat i el teu PIN personal.</p>
 
-      <label id="lbl-email">Correu electrònic</label>
-      <input type="email" id="login-email" placeholder="nom@exemple.com">
+      <form id="login-form" onsubmit="event.preventDefault(); doLogin();">
+        <label id="lbl-email" for="login-email">Correu electrònic</label>
+        <input type="email" id="login-email" autocomplete="email" required placeholder="nom@exemple.com">
 
-      <label id="lbl-pin">PIN personal o codi temporal</label>
-      <input type="password" id="login-pin" placeholder="••••">
+        <label id="lbl-pin" for="login-pin">PIN personal o codi temporal</label>
+        <div class="input-pass-wrap">
+          <input type="password" id="login-pin" autocomplete="current-password" required placeholder="••••">
+          <button type="button" class="toggle-pass" onclick="togglePinVisibility('login-pin', this)" aria-label="Mostrar o ocultar PIN">👁️</button>
+        </div>
 
-      <div style="display:flex;gap:8px;flex-direction:column;">
-        <button class="btn btn-primary" id="btn-login" onclick="doLogin()">Entrar</button>
-        <button class="btn" id="btn-send-code" onclick="doRequestCode()">Enviar codi al meu correu</button>
-      </div>
-      <p id="login-msg" style="margin-top:12px;font-size:13px;color:var(--danger);"></p>
-    </div>
-  </div>
+        <div class="btn-stack">
+          <button type="submit" class="btn btn-primary" id="btn-login">Entrar</button>
+          <button type="button" class="btn" id="btn-send-code" onclick="doRequestCode()">Enviar codi al meu correu</button>
+        </div>
+      </form>
+
+      <p id="login-msg" class="form-msg" role="alert" aria-live="polite"></p>
+    </section>
+  </main>
 
   <!-- APP -->
   <div id="app-view" class="hidden">
@@ -44,21 +51,32 @@
       </div>
       <div class="topbar-right">
         <span id="user-badge" class="badge"></span>
-        <div class="lang-switch">
-          <button id="app-lang-ca" onclick="switchAppLang('ca')">CA</button>
-          <button id="app-lang-es" onclick="switchAppLang('es')">ES</button>
+        <div class="lang-switch" role="group" aria-label="Idioma">
+          <button type="button" id="app-lang-ca" onclick="switchAppLang('ca')">CA</button>
+          <button type="button" id="app-lang-es" onclick="switchAppLang('es')">ES</button>
         </div>
-        <button class="btn btn-sm" id="btn-logout" onclick="doLogout()">Sortir</button>
+        <button type="button" class="btn btn-sm" id="btn-logout" onclick="doLogout()">Sortir</button>
       </div>
     </header>
 
     <div class="layout">
-      <nav class="sidebar" id="sidebar-nav"></nav>
-      <main class="main" id="main-content"></main>
+      <nav class="sidebar" id="sidebar-nav" aria-label="Menú principal"></nav>
+      <main class="main" id="main-content" tabindex="-1"></main>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <!-- MODAL REUTILITZABLE -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title" style="margin:0;"></h3>
+        <button type="button" class="btn btn-sm" onclick="closeModal()" aria-label="Tancar">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <?!= include('I18n'); ?>
   <?!= include('App'); ?>

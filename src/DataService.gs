@@ -5,6 +5,25 @@
 function listFolderFiles_(folderId, maxDepth, currentDepth) {
   const depth = currentDepth || 0;
   const max = maxDepth !== undefined ? maxDepth : 1;
+
+  if (depth === 0) {
+    const cache = CacheService.getScriptCache();
+    const cacheKey = `drv_${folderId}_${max}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (e) {}
+    }
+    const result = listFolderFilesUncached_(folderId, max, 0);
+    try {
+      const json = JSON.stringify(result);
+      if (json.length < 95000) cache.put(cacheKey, json, 600);
+    } catch (e) {}
+    return result;
+  }
+  return listFolderFilesUncached_(folderId, max, depth);
+}
+
+function listFolderFilesUncached_(folderId, max, depth) {
   const folder = DriveApp.getFolderById(folderId);
   const items = [];
 
@@ -30,12 +49,27 @@ function listFolderFiles_(folderId, maxDepth, currentDepth) {
         name: sub.getName(),
         isFolder: true,
         url: sub.getUrl(),
-        children: listFolderFiles_(sub.getId(), max, depth + 1)
+        children: listFolderFilesUncached_(sub.getId(), max, depth + 1)
       });
     }
   }
 
   return items.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function clearDriveCache(token) {
+  getSession_(token);
+  const cache = CacheService.getScriptCache();
+  const keys = [
+    `drv_${CONFIG.DRIVE_FOLDERS.COMUNICATS}_0`,
+    `drv_${CONFIG.DRIVE_FOLDERS.BANCO}_0`,
+    `drv_${CONFIG.DRIVE_FOLDERS.TAXES}_0`,
+    `drv_${CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES}_0`,
+    `drv_${CONFIG.DRIVE_FOLDERS.REFORMES}_2`,
+    `drv_${CONFIG.DRIVE_FOLDERS.ASSEGURANCA}_1`
+  ];
+  cache.removeAll(keys);
+  return { ok: true };
 }
 
 function getLatestBankBalance_() {
@@ -105,7 +139,8 @@ function getMyProfile(token) {
   let resident = { nom: '', cognoms: '', correu: '', telefon: '' };
   const resSheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
   if (resSheet && resSheet.getLastRow() >= 3 && me.pis) {
-    const resData = resSheet.getRange(3, 1, resSheet.getLastRow() - 2, 7).getValues();
+    const resLastRow = Math.min(resSheet.getLastRow(), 80);
+    const resData = resSheet.getRange(3, 1, resLastRow - 2, 7).getValues();
     const match = resData.find(r => String(r[1] || '').trim().toLowerCase() === me.pis.toLowerCase());
     if (match) {
       resident = {
@@ -146,8 +181,12 @@ function updateMyProfile(token, payload) {
   if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
     table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
   }
-  if (table.colMap['PIN_Hash'] !== undefined && payload.newPin && String(payload.newPin).trim().length >= 4) {
-    table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(hashText_(String(payload.newPin).trim()));
+  if (table.colMap['PIN_Hash'] !== undefined && payload.newPin !== undefined && String(payload.newPin).trim() !== '') {
+    const pin = String(payload.newPin).trim();
+    if (pin.length < 4 || pin.length > 12) {
+      throw new Error('PIN_LENGTH_INVALID');
+    }
+    table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(hashText_(pin));
   }
 
   return { ok: true };

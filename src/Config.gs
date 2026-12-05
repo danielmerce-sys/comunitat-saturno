@@ -69,15 +69,22 @@ function getSheetByTrimmedName(name) {
 function setupMasterWorkbook() {
   const ss = getMasterSpreadsheet();
 
-  // 1. Afegir columnes de control a Propietaris (fila 2 = capçaleres, columna B+)
+  // 1. Afegir columnes de control a Propietaris (cercant la fila real de capçaleres 'Pis' + 'Correu')
   const propSheet = getSheetByTrimmedName(CONFIG.SHEETS.PROPIETARIS);
   if (propSheet) {
-    const headerRow = 2;
+    const maxScan = Math.min(propSheet.getLastRow(), 10);
     const lastCol = Math.max(propSheet.getLastColumn(), 8);
+    let headerRow = 4;
+    for (let r = 1; r <= maxScan; r++) {
+      const rowVals = propSheet.getRange(r, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+      if (rowVals.includes('Pis') && rowVals.includes('Correu')) {
+        headerRow = r;
+        break;
+      }
+    }
     const headers = propSheet.getRange(headerRow, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
     const needed = ['Rol', 'PIN_Hash', 'Idioma', 'Actiu'];
     let nextCol = lastCol + 1;
-    // Reutilitza columnes buides al final si n'hi ha, o afegeix al final
     needed.forEach(colName => {
       if (!headers.includes(colName)) {
         propSheet.getRange(headerRow, nextCol).setValue(colName).setFontWeight('bold');
