@@ -370,17 +370,65 @@ async function loadTreasury(yr) {
 }
 
 function renderTreasury_(res) {
+  const cats = ['Quota / Ingrés', 'Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Taxes i Administració', 'Reformes i Reparacions', 'Altres'];
+  window._treasuryCats = cats;
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navTreasury'))}
     ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><input type="file" id="csv-file-input" accept=".csv" aria-label="CSV CaixaBankNow" style="width:auto;margin:0;"><button type="button" class="btn btn-primary" onclick="uploadBankCsv()">⬆️ ${t('importCsv')}</button><button type="button" class="btn" onclick="syncBankFolder()">📁 ${t('processFolder')}</button></div>` : ''}
     <div class="card">
       <h3 style="margin-top:0;">Moviments bancaris (${res.movements.length})</h3>
       <div class="table-wrap">
-        <table><thead><tr><th>Data</th><th>Concepte</th><th>Import</th><th>Saldo</th><th>Categoria</th><th>Estat</th></tr></thead>
-        <tbody>${res.movements.slice(0, 60).map(m => `<tr><td>${escapeHtml(m.data)}</td><td>${escapeHtml(m.concepte)}</td><td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td><td>${m.saldo.toFixed(2)} €</td><td>${escapeHtml(m.categoria)}</td><td><span class="badge ${m.estat.includes('Pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td></tr>`).join('')}</tbody></table>
+        <table><thead><tr><th>Data</th><th>Concepte</th><th>Import</th><th>Saldo</th><th>Categoria</th><th>Ref.</th><th>Estat</th>${res.isBoard ? '<th></th>' : ''}</tr></thead>
+        <tbody>${res.movements.slice(0, 60).map((m, i) => `<tr>
+          <td>${escapeHtml(m.data)}</td>
+          <td>${escapeHtml(m.concepte)}</td>
+          <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
+          <td>${m.saldo.toFixed(2)} €</td>
+          <td>${escapeHtml(m.categoria)}</td>
+          <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
+          <td><span class="badge ${m.estat.includes('Pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td>
+          ${res.isBoard ? `<td><button type="button" class="btn btn-sm" onclick="modalReviewMovement(${i})" aria-label="Revisar moviment">✏️</button></td>` : ''}
+        </tr>`).join('')}</tbody></table>
       </div>
     </div>
     <div class="card"><h3 style="margin-top:0;">Taxes i Documents Bancaris</h3><ul>${res.taxesFiles.concat(res.bancoFiles).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
+}
+
+function modalReviewMovement(idx) {
+  const m = window.STATE.cache.treasury.movements[idx];
+  if (!m) return;
+  const cats = window._treasuryCats || ['Altres'];
+  const catOpts = cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+  openModal('Revisar moviment', `
+    <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(m.data)} · <strong>${escapeHtml(m.concepte)}</strong> (${m.import.toFixed(2)} €)</p>
+    <form onsubmit="event.preventDefault(); submitReviewMovement('${escapeHtml(m.idHash)}');">
+      <label for="m-mv-cat">Categoria</label>
+      <select id="m-mv-cat">${catOpts}</select>
+      <label for="m-mv-est">Estat</label>
+      <select id="m-mv-est">
+        <option value="Conciliat" ${m.estat === 'Conciliat' ? 'selected' : ''}>Conciliat</option>
+        <option value="Pendent de revisar" ${m.estat.includes('Pendent') ? 'selected' : ''}>Pendent de revisar</option>
+      </select>
+      <label for="m-mv-ref">Referència (pis o núm. factura)</label>
+      <input id="m-mv-ref" value="${escapeHtml(m.referencia)}" placeholder="Ex: Pis 4-1 o Fra. 130-23">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitReviewMovement(idHash) {
+  const categoria = document.getElementById('m-mv-cat').value;
+  const estat = document.getElementById('m-mv-est').value;
+  const referencia = document.getElementById('m-mv-ref').value.trim();
+  closeModal();
+  try {
+    await callApi('updateBankMovement', window.STATE.token, idHash, categoria, estat, referencia);
+    showToast(t('savedOk'));
+    delete window.STATE.cache.dashboard;
+    navigate('treasury', true);
+  } catch (err) { onGasError(err); }
 }
 
 function uploadBankCsv() {
