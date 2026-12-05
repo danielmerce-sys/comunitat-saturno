@@ -373,17 +373,149 @@ async function loadTreasury(yr) {
   } catch (err) { onGasError(err); }
 }
 
+function parseDateDMY_(str) {
+  const parts = String(str || '').trim().split(/[\/\-]/);
+  if (parts.length !== 3) return null;
+  if (parts[0].length === 4) return { y: parts[0], m: Number(parts[1]) }; // YYYY-MM-DD
+  return { y: parts[2], m: Number(parts[1]) }; // DD/MM/YYYY
+}
+
 function renderTreasury_(res) {
   const cats = ['Quota / Ingrés', 'Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Taxes i Administració', 'Reformes i Reparacions', 'Altres'];
   window._treasuryCats = cats;
+
+  const allMovs = res.movements || [];
+  const yearsSet = new Set();
+  allMovs.forEach(m => {
+    const p = parseDateDMY_(m.data);
+    if (p && p.y) yearsSet.add(p.y);
+  });
+  const years = Array.from(yearsSet).sort((a, b) => b.localeCompare(a));
+  if (!window._trYear || (window._trYear !== 'ALL' && !years.includes(window._trYear))) {
+    window._trYear = years[0] || 'ALL';
+  }
+  if (!window._trFilter) window._trFilter = 'ALL';
+
+  const selYear = window._trYear;
+  const yearMovs = selYear === 'ALL'
+    ? allMovs
+    : allMovs.filter(m => { const p = parseDateDMY_(m.data); return p && p.y === selYear; });
+
+  let totalIn = 0, totalOut = 0;
+  const months = Array.from({ length: 12 }, () => ({ in: 0, out: 0 }));
+  yearMovs.forEach(m => {
+    const val = Number(m.import) || 0;
+    if (val >= 0) totalIn += val;
+    else totalOut += Math.abs(val);
+    const p = parseDateDMY_(m.data);
+    if (p && p.m >= 1 && p.m <= 12) {
+      if (val >= 0) months[p.m - 1].in += val;
+      else months[p.m - 1].out += Math.abs(val);
+    }
+  });
+  const surplus = totalIn - totalOut;
+  const maxBar = Math.max(1, ...months.map(x => Math.max(x.in, x.out)));
+  const monthNames = ['Gen', 'Feb', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Des'];
+
+  // Tendència anual
+  const byYear = {};
+  allMovs.forEach(m => {
+    const p = parseDateDMY_(m.data);
+    const y = (p && p.y) ? p.y : 'Altres';
+    if (!byYear[y]) byYear[y] = { in: 0, out: 0 };
+    const val = Number(m.import) || 0;
+    if (val >= 0) byYear[y].in += val;
+    else byYear[y].out += Math.abs(val);
+  });
+
+  // Filtre de taula
+  const filteredMovs = yearMovs.filter(m => {
+    if (window._trFilter === 'PEND') return m.estat.includes('Pendent');
+    if (window._trFilter === 'IN') return m.import >= 0;
+    if (window._trFilter === 'OUT') return m.import < 0;
+    return true;
+  });
+
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navTreasury'))}
     ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><input type="file" id="csv-file-input" accept=".csv" aria-label="CSV CaixaBankNow" style="width:auto;margin:0;"><button type="button" class="btn btn-primary" onclick="uploadBankCsv()">⬆️ ${t('importCsv')}</button><button type="button" class="btn" onclick="syncBankFolder()">📁 ${t('processFolder')}</button></div>` : ''}
+
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+      <label for="tr-year-sel" style="margin:0;">Any:</label>
+      <select id="tr-year-sel" onchange="window._trYear=this.value; renderTreasury_(window.STATE.cache.treasury);" style="width:auto;margin:0;min-height:34px;">
+        ${years.map(y => `<option value="${y}" ${selYear === y ? 'selected' : ''}>${y}</option>`).join('')}
+        <option value="ALL" ${selYear === 'ALL' ? 'selected' : ''}>Tots els anys</option>
+      </select>
+    </div>
+
+    <div class="grid-kpi">
+      <div class="card">
+        <div class="kpi-label">Ingressos (${selYear === 'ALL' ? 'Total' : selYear})</div>
+        <div class="kpi-val" style="color:var(--success);">+${totalIn.toFixed(2)} €</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Despeses (${selYear === 'ALL' ? 'Total' : selYear})</div>
+        <div class="kpi-val" style="color:var(--danger);">-${totalOut.toFixed(2)} €</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">${surplus >= 0 ? 'Superàvit' : 'Dèficit'} (${selYear === 'ALL' ? 'Total' : selYear})</div>
+        <div class="kpi-val" style="color:${surplus >= 0 ? 'var(--success)' : 'var(--danger)'};">${surplus >= 0 ? '+' : ''}${surplus.toFixed(2)} €</div>
+      </div>
+    </div>
+
     <div class="card">
-      <h3 style="margin-top:0;">Moviments bancaris (${res.movements.length})</h3>
+      <h3 style="margin-top:0;">Tendència mensual (${selYear === 'ALL' ? 'Tots' : selYear})</h3>
+      <div class="chart-bars">
+        ${months.map((m, idx) => {
+          const hIn = m.in > 0 ? Math.max(4, Math.round((m.in / maxBar) * 115)) : 2;
+          const hOut = m.out > 0 ? Math.max(4, Math.round((m.out / maxBar) * 115)) : 2;
+          return `<div class="bar-month" title="${monthNames[idx]}: +${m.in.toFixed(2)}€ / -${m.out.toFixed(2)}€">
+            <div class="bar-pair">
+              <div class="bar-in" style="height:${hIn}px;"></div>
+              <div class="bar-out" style="height:${hOut}px;"></div>
+            </div>
+            <span class="bar-lbl">${monthNames[idx]}</span>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="chart-legend">
+        <span><i class="dot-in"></i>Ingressos</span>
+        <span><i class="dot-out"></i>Despeses</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Tendència anual</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Any</th><th>Ingressos</th><th>Despeses</th><th>Superàvit / Dèficit</th></tr></thead>
+          <tbody>
+            ${Object.keys(byYear).sort((a, b) => b.localeCompare(a)).map(y => {
+              const d = byYear[y];
+              const diff = d.in - d.out;
+              return `<tr>
+                <td><strong>${escapeHtml(y)}</strong></td>
+                <td style="color:var(--success);">+${d.in.toFixed(2)} €</td>
+                <td style="color:var(--danger);">-${d.out.toFixed(2)} €</td>
+                <td style="font-weight:700;color:${diff >= 0 ? 'var(--success)' : 'var(--danger)'};">${diff >= 0 ? '+' : ''}${diff.toFixed(2)} €</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Moviments bancaris (${filteredMovs.length})</h3>
+      <div class="filter-pills">
+        <button type="button" class="pill-btn ${window._trFilter === 'ALL' ? 'active' : ''}" onclick="window._trFilter='ALL'; renderTreasury_(window.STATE.cache.treasury);">Tots</button>
+        <button type="button" class="pill-btn ${window._trFilter === 'PEND' ? 'active' : ''}" onclick="window._trFilter='PEND'; renderTreasury_(window.STATE.cache.treasury);">Pendents de revisar</button>
+        <button type="button" class="pill-btn ${window._trFilter === 'IN' ? 'active' : ''}" onclick="window._trFilter='IN'; renderTreasury_(window.STATE.cache.treasury);">Ingressos</button>
+        <button type="button" class="pill-btn ${window._trFilter === 'OUT' ? 'active' : ''}" onclick="window._trFilter='OUT'; renderTreasury_(window.STATE.cache.treasury);">Despeses</button>
+      </div>
       <div class="table-wrap">
         <table><thead><tr><th>Data</th><th>Concepte</th><th>Import</th><th>Saldo</th><th>Categoria</th><th>Ref.</th><th>Estat</th>${res.isBoard ? '<th></th>' : ''}</tr></thead>
-        <tbody>${res.movements.slice(0, 60).map((m, i) => `<tr>
+        <tbody>${filteredMovs.slice(0, 80).map(m => `<tr>
           <td>${escapeHtml(m.data)}</td>
           <td>${escapeHtml(m.concepte)}</td>
           <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
@@ -391,15 +523,15 @@ function renderTreasury_(res) {
           <td>${escapeHtml(m.categoria)}</td>
           <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
           <td><span class="badge ${m.estat.includes('Pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td>
-          ${res.isBoard ? `<td><button type="button" class="btn btn-sm" onclick="modalReviewMovement(${i})" aria-label="Revisar moviment">✏️</button></td>` : ''}
+          ${res.isBoard ? `<td><button type="button" class="btn btn-sm" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="Revisar moviment">✏️</button></td>` : ''}
         </tr>`).join('')}</tbody></table>
       </div>
     </div>
     <div class="card"><h3 style="margin-top:0;">Taxes i Documents Bancaris</h3><ul>${res.taxesFiles.concat(res.bancoFiles).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
 }
 
-function modalReviewMovement(idx) {
-  const m = window.STATE.cache.treasury.movements[idx];
+function modalReviewMovement(idHash) {
+  const m = window.STATE.cache.treasury.movements.find(x => x.idHash === idHash);
   if (!m) return;
   const cats = window._treasuryCats || ['Altres'];
   const catOpts = cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
