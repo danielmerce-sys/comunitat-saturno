@@ -1,0 +1,668 @@
+// Enganxa aquí la URL /exec de la teva Web App d'Apps Script per a tots els veïns (o desa-la des de la pantalla d'accés)
+const DEFAULT_API_URL = '';
+
+window.STATE = { token: null, session: null, lang: 'ca', activeNav: 'dashboard', cache: {} };
+
+function getApiUrl() {
+  return DEFAULT_API_URL || localStorage.getItem('cs_api_url') || '';
+}
+
+function saveApiUrl() {
+  const val = document.getElementById('setup-api-url').value.trim();
+  if (!val || !val.startsWith('https://script.google.com/')) {
+    showToast('URL no vàlida');
+    return;
+  }
+  localStorage.setItem('cs_api_url', val);
+  document.getElementById('api-setup-box').classList.add('hidden');
+  showToast('URL desada');
+}
+
+async function callApi(action, ...args) {
+  const url = getApiUrl();
+  if (!url) throw new Error('Falta configurar la URL d\'Apps Script.');
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, args })
+  });
+  const data = await resp.json();
+  if (data && data.ok === false && data.error) {
+    throw new Error(data.error);
+  }
+  return data;
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function togglePinVisibility(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const isPass = inp.type === 'password';
+  inp.type = isPass ? 'text' : 'password';
+  if (btn) btn.textContent = isPass ? '🙈' : '👁️';
+}
+
+function openModal(title, htmlBody) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = htmlBody;
+  document.getElementById('modal-backdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('modal-backdrop').classList.add('hidden');
+  document.getElementById('modal-body').innerHTML = '';
+}
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') closeModal();
+});
+
+function switchLoginLang(lang) {
+  window.STATE.lang = lang;
+  document.documentElement.lang = lang;
+  document.getElementById('login-lang-ca').classList.toggle('active', lang === 'ca');
+  document.getElementById('login-lang-es').classList.toggle('active', lang === 'es');
+  document.getElementById('login-lang-ca').setAttribute('aria-pressed', lang === 'ca');
+  document.getElementById('login-lang-es').setAttribute('aria-pressed', lang === 'es');
+  document.getElementById('lbl-login-title').textContent = t('loginTitle');
+  document.getElementById('lbl-login-sub').textContent = t('loginSub');
+  document.getElementById('lbl-email').textContent = t('email');
+  document.getElementById('lbl-pin').textContent = t('pin');
+  document.getElementById('btn-login').textContent = t('loginBtn');
+  document.getElementById('btn-send-code').textContent = t('sendCodeBtn');
+}
+
+function setLoginBusy(busy) {
+  document.getElementById('btn-login').disabled = busy;
+  document.getElementById('btn-send-code').disabled = busy;
+}
+
+async function doRequestCode() {
+  const email = document.getElementById('login-email').value.trim();
+  const msg = document.getElementById('login-msg');
+  if (!email) { msg.style.color = 'var(--danger)'; msg.textContent = tErr('EMAIL_NOT_FOUND'); return; }
+  setLoginBusy(true);
+  msg.style.color = 'var(--muted)';
+  msg.textContent = t('loading');
+  try {
+    await callApi('requestPinCode', email, window.STATE.lang);
+    msg.style.color = 'var(--success)';
+    msg.textContent = t('codeSent');
+  } catch (err) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = tErr(err.message);
+  } finally {
+    setLoginBusy(false);
+  }
+}
+
+async function doLogin() {
+  const email = document.getElementById('login-email').value.trim();
+  const pin = document.getElementById('login-pin').value.trim();
+  const msg = document.getElementById('login-msg');
+  setLoginBusy(true);
+  msg.style.color = 'var(--muted)';
+  msg.textContent = t('loading');
+  try {
+    const res = await callApi('loginWithPin', email, pin);
+    msg.textContent = '';
+    window.STATE.token = res.token;
+    window.STATE.session = res.session;
+    window.STATE.lang = res.session.idioma || 'ca';
+    window.STATE.cache = {};
+    try {
+      localStorage.setItem('cs_email', email);
+      localStorage.setItem('cs_sess', JSON.stringify({ token: res.token, session: res.session }));
+    } catch (e) {}
+    enterApp();
+  } catch (err) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = tErr(err.message);
+  } finally {
+    setLoginBusy(false);
+  }
+}
+
+function doLogout() {
+  if (window.STATE.token) callApi('logoutSession', window.STATE.token).catch(() => {});
+  window.STATE.token = null;
+  window.STATE.session = null;
+  window.STATE.cache = {};
+  try {
+    localStorage.removeItem('cs_sess');
+    localStorage.removeItem('cs_data_cache');
+  } catch (e) {}
+  document.getElementById('app-view').classList.add('hidden');
+  document.getElementById('login-view').classList.remove('hidden');
+  document.getElementById('login-pin').value = '';
+}
+
+window.addEventListener('DOMContentLoaded', function() {
+  if (!getApiUrl()) {
+    document.getElementById('api-setup-box').classList.remove('hidden');
+  }
+  try {
+    const savedEmail = localStorage.getItem('cs_email');
+    if (savedEmail) document.getElementById('login-email').value = savedEmail;
+    const rawSess = localStorage.getItem('cs_sess');
+    if (rawSess) {
+      const parsed = JSON.parse(rawSess);
+      if (parsed && parsed.token && parsed.session) {
+        window.STATE.token = parsed.token;
+        window.STATE.session = parsed.session;
+        window.STATE.lang = parsed.session.idioma || 'ca';
+        const rawCache = localStorage.getItem('cs_data_cache');
+        if (rawCache) {
+          try { window.STATE.cache = JSON.parse(rawCache) || {}; } catch (e) {}
+        }
+        enterApp();
+      }
+    }
+  } catch (e) {}
+});
+
+function switchAppLang(lang) {
+  window.STATE.lang = lang;
+  document.documentElement.lang = lang;
+  document.getElementById('app-lang-ca').classList.toggle('active', lang === 'ca');
+  document.getElementById('app-lang-es').classList.toggle('active', lang === 'es');
+  document.getElementById('btn-logout').textContent = t('logout');
+  callApi('setUserLanguage', window.STATE.token, lang).catch(() => {});
+  renderSidebar();
+  navigate(window.STATE.activeNav);
+}
+
+async function enterApp() {
+  document.getElementById('login-view').classList.add('hidden');
+  document.getElementById('app-view').classList.remove('hidden');
+  const s = window.STATE.session;
+  document.documentElement.lang = window.STATE.lang;
+  document.getElementById('user-badge').textContent = `${s.pis || ''} · ${s.nom} (${s.rol})`;
+  document.getElementById('app-lang-ca').classList.toggle('active', window.STATE.lang === 'ca');
+  document.getElementById('app-lang-es').classList.toggle('active', window.STATE.lang === 'es');
+  document.getElementById('btn-logout').textContent = t('logout');
+  window.STATE.activeNav = 'dashboard';
+  renderSidebar();
+
+  // Si ja tenim dades en memòria local, les mostrem a l'instant (0 ms) mentre refresca en segon pla
+  if (window.STATE.cache && window.STATE.cache.dashboard) {
+    renderDashboard_(window.STATE.cache.dashboard);
+  } else {
+    document.getElementById('main-content').innerHTML = `<div class="card">${t('loading')}</div>`;
+  }
+
+  try {
+    const all = await callApi('bootstrapAll', window.STATE.token);
+    window.STATE.cache = {
+      dashboard: all.dashboard,
+      myflat: all.myflat,
+      treasury: all.treasury,
+      meetings: all.meetings,
+      works: all.works,
+      services: all.services,
+      admin: all.admin
+    };
+    try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
+    if (window.STATE.activeNav === 'dashboard') renderDashboard_(all.dashboard);
+  } catch (err) {
+    onGasError(err);
+  }
+}
+
+function renderSidebar() {
+  const s = window.STATE.session;
+  const items = [
+    { id: 'dashboard', icon: '📊', label: t('navDashboard') },
+    { id: 'myflat', icon: '🏠', label: t('navMyFlat') },
+    { id: 'treasury', icon: '💶', label: t('navTreasury') },
+    { id: 'meetings', icon: '📝', label: t('navMeetings') },
+    { id: 'works', icon: '🛠️', label: t('navWorks') },
+    { id: 'services', icon: '🧹', label: t('navServices') }
+  ];
+  if (s && s.isBoard) items.push({ id: 'admin', icon: '⚙️', label: t('navAdmin') });
+  document.getElementById('sidebar-nav').innerHTML = items.map(it => {
+    const active = window.STATE.activeNav === it.id;
+    return `<button type="button" class="nav-btn ${active ? 'active' : ''}" ${active ? 'aria-current="page"' : ''} onclick="navigate('${it.id}')">${it.icon} ${escapeHtml(it.label)}</button>`;
+  }).join('');
+}
+
+function navigate(id, force) {
+  window.STATE.activeNav = id;
+  renderSidebar();
+  const main = document.getElementById('main-content');
+  if (!force && window.STATE.cache[id]) {
+    renderSectionFromCache_(id, window.STATE.cache[id]);
+    return;
+  }
+  main.innerHTML = `<div class="card">${t('loading')}</div>`;
+  if (id === 'dashboard') loadDashboard();
+  else if (id === 'myflat') loadMyFlat();
+  else if (id === 'treasury') loadTreasury('26');
+  else if (id === 'meetings') loadMeetings();
+  else if (id === 'works') loadWorks();
+  else if (id === 'services') loadServices();
+  else if (id === 'admin') loadAdmin();
+}
+
+async function forceRefreshTab() {
+  const id = window.STATE.activeNav;
+  delete window.STATE.cache[id];
+  try {
+    await callApi('clearDriveCache', window.STATE.token);
+    navigate(id, true);
+  } catch (err) {
+    onGasError(err);
+  }
+}
+
+function renderSectionFromCache_(id, res) {
+  if (id === 'dashboard') renderDashboard_(res);
+  else if (id === 'myflat') renderMyFlat_(res);
+  else if (id === 'treasury') renderTreasury_(res);
+  else if (id === 'meetings') renderMeetings_(res);
+  else if (id === 'works') renderWorks_(res);
+  else if (id === 'services') renderServices_(res);
+  else if (id === 'admin') renderAdmin_(res);
+}
+
+function toolbarHtml_(title) {
+  return `<div class="section-toolbar"><h2 style="margin:0;font-size:18px;">${escapeHtml(title)}</h2><button type="button" class="btn btn-sm" onclick="forceRefreshTab()">🔄 ${t('refresh')}</button></div>`;
+}
+
+function onGasError(err) {
+  const raw = (err && err.message) ? err.message : String(err || 'Error');
+  if (raw.includes('SESSION_EXPIRED') || raw.includes('UNAUTHORIZED')) {
+    doLogout();
+    return;
+  }
+  const msg = tErr(raw);
+  document.getElementById('main-content').innerHTML = `<div class="card" role="alert" style="border-color:var(--danger);color:var(--danger);"><strong>Error:</strong> ${escapeHtml(msg)}</div>`;
+}
+
+async function loadDashboard() {
+  try {
+    const res = await callApi('getDashboardData', window.STATE.token);
+    window.STATE.cache.dashboard = res;
+    renderDashboard_(res);
+  } catch (err) { onGasError(err); }
+}
+
+function renderDashboard_(res) {
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navDashboard'))}
+    <div class="grid-kpi">
+      <div class="card"><div class="kpi-label">${t('bankBalance')}</div><div class="kpi-val">${res.bank.saldo.toFixed(2)} €</div><div style="font-size:12px;color:var(--muted);">${escapeHtml(res.bank.lastDate)}</div></div>
+      <div class="card"><div class="kpi-label">${t('openTopics')}</div><div class="kpi-val">${res.openTopicsCount}</div></div>
+      <div class="card"><div class="kpi-label">${t('pendingReview')}</div><div class="kpi-val">${res.bank.pendingReview}</div></div>
+    </div>
+    <div class="card"><h3 style="margin-top:0;">${t('openTopics')}</h3>${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>Tema</th><th>Estat</th><th>Prioritat</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td><td>${escapeHtml(tp.prioritat)}</td></tr>`).join('')}</tbody></table></div>`}</div>
+    <div class="card"><h3 style="margin-top:0;">${t('recentNotices')}</h3>${res.comunicats.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<ul>${res.comunicats.map(c => `<li><a href="${c.url}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a> (${c.updated})</li>`).join('')}</ul>`}</div>`;
+}
+
+async function loadMyFlat() {
+  try {
+    const res = await callApi('getMyProfile', window.STATE.token);
+    window.STATE.cache.myflat = res;
+    renderMyFlat_(res);
+  } catch (err) { onGasError(err); }
+}
+
+function renderMyFlat_(res) {
+  const o = res.owner, r = res.resident;
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navMyFlat'))}
+    <div class="card">
+      <h3 style="margin-top:0;">${t('myFlatTitle')} — ${escapeHtml(o.pis)}</h3>
+      <form onsubmit="event.preventDefault(); saveMyFlat();">
+        <label for="pf-nom">Nom</label><input id="pf-nom" value="${escapeHtml(o.nom)}" required>
+        <label for="pf-cognoms">Cognoms</label><input id="pf-cognoms" value="${escapeHtml(o.cognoms)}">
+        <label for="pf-tel">Telèfon</label><input id="pf-tel" type="tel" value="${escapeHtml(o.telefon)}">
+        <label for="pf-pin">${t('newPin')}</label>
+        <div class="input-pass-wrap">
+          <input id="pf-pin" type="password" minlength="4" maxlength="12" placeholder="••••">
+          <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="Mostrar PIN">👁️</button>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary">${t('save')}</button>
+          <button type="button" class="btn" onclick="generateMyCert()">📄 ${t('downloadCert')}</button>
+        </div>
+      </form>
+    </div>
+    ${r.nom ? `<div class="card"><h3 style="margin-top:0;">Resident / Llogater</h3><p>${escapeHtml(r.nom)} ${escapeHtml(r.cognoms)} · ${escapeHtml(r.telefon)}</p></div>` : ''}`;
+}
+
+async function saveMyFlat() {
+  try {
+    await callApi('updateMyProfile', window.STATE.token, {
+      nom: document.getElementById('pf-nom').value,
+      cognoms: document.getElementById('pf-cognoms').value,
+      telefon: document.getElementById('pf-tel').value,
+      newPin: document.getElementById('pf-pin').value
+    });
+    delete window.STATE.cache.myflat;
+    showToast(t('savedOk'));
+  } catch (err) { showToast(tErr(err.message)); }
+}
+
+async function generateMyCert() {
+  try {
+    const res = await callApi('createCorrentPagamentCertificat', window.STATE.token);
+    window.open(res.url, '_blank');
+  } catch (err) { onGasError(err); }
+}
+
+async function loadTreasury(yr) {
+  try {
+    const res = await callApi('getTreasuryData', window.STATE.token, yr);
+    window.STATE.cache.treasury = res;
+    renderTreasury_(res);
+  } catch (err) { onGasError(err); }
+}
+
+function renderTreasury_(res) {
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navTreasury'))}
+    ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><input type="file" id="csv-file-input" accept=".csv" aria-label="CSV CaixaBankNow" style="width:auto;margin:0;"><button type="button" class="btn btn-primary" onclick="uploadBankCsv()">⬆️ ${t('importCsv')}</button><button type="button" class="btn" onclick="syncBankFolder()">📁 ${t('processFolder')}</button></div>` : ''}
+    <div class="card">
+      <h3 style="margin-top:0;">Moviments bancaris (${res.movements.length})</h3>
+      <div class="table-wrap">
+        <table><thead><tr><th>Data</th><th>Concepte</th><th>Import</th><th>Saldo</th><th>Categoria</th><th>Estat</th></tr></thead>
+        <tbody>${res.movements.slice(0, 60).map(m => `<tr><td>${escapeHtml(m.data)}</td><td>${escapeHtml(m.concepte)}</td><td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td><td>${m.saldo.toFixed(2)} €</td><td>${escapeHtml(m.categoria)}</td><td><span class="badge ${m.estat.includes('Pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td></tr>`).join('')}</tbody></table>
+      </div>
+    </div>
+    <div class="card"><h3 style="margin-top:0;">Taxes i Documents Bancaris</h3><ul>${res.taxesFiles.concat(res.bancoFiles).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
+}
+
+function uploadBankCsv() {
+  const input = document.getElementById('csv-file-input');
+  if (!input.files || !input.files[0]) return showToast('Selecciona un fitxer .csv');
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    try {
+      const res = await callApi('importCaixaBankCsvText', window.STATE.token, e.target.result);
+      showToast(`Importats: ${res.inserted} nous · Duplicats ignorats: ${res.duplicates}`);
+      delete window.STATE.cache.dashboard;
+      navigate('treasury', true);
+    } catch (err) { onGasError(err); }
+  };
+  reader.readAsText(input.files[0], 'UTF-8');
+}
+
+async function syncBankFolder() {
+  try {
+    const res = await callApi('processPendingBankFolder', window.STATE.token);
+    showToast(`Fitxers: ${res.filesProcessed} · Nous: ${res.totalInserted} · Duplicats: ${res.totalDuplicates}`);
+    delete window.STATE.cache.dashboard;
+    navigate('treasury', true);
+  } catch (err) { onGasError(err); }
+}
+
+async function loadMeetings() {
+  try {
+    const res = await callApi('getMeetingsData', window.STATE.token);
+    window.STATE.cache.meetings = res;
+    renderMeetings_(res);
+  } catch (err) { onGasError(err); }
+}
+
+function renderMeetings_(res) {
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navMeetings'))}
+    ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;flex-wrap:wrap;"><button type="button" class="btn btn-primary" onclick="modalNewConvocatoria()">+ ${t('newConvocatoria')}</button><button type="button" class="btn" onclick="modalNewActa()">+ ${t('newActa')}</button></div>` : ''}
+    <div class="card"><h3 style="margin-top:0;">Convocatòries i Actes</h3><ul>${res.convocatories.concat(res.actes).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>
+    <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><h3 style="margin:0;">Temes pendents</h3><button type="button" class="btn btn-sm" onclick="modalNewTopic()">+ ${t('proposeTopic')}</button></div>
+    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Títol</th><th>Proposat per</th><th>Estat</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td>${escapeHtml(tp.proposatPer)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td></tr>`).join('')}</tbody></table></div></div>
+    <div class="card"><h3 style="margin-top:0;">Comunicats i Reglament</h3><ul>${res.altresDocs.concat(res.comunicats).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
+}
+
+function modalNewTopic() {
+  openModal(t('proposeTopic'), `
+    <form onsubmit="event.preventDefault(); submitNewTopic();">
+      <label for="m-tp-titol">Títol</label><input id="m-tp-titol" required>
+      <label for="m-tp-detall">Detall</label><textarea id="m-tp-detall" rows="3"></textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitNewTopic() {
+  const titol = document.getElementById('m-tp-titol').value;
+  const detall = document.getElementById('m-tp-detall').value;
+  closeModal();
+  try {
+    await callApi('savePendingTopic', window.STATE.token, { titol, detall });
+    showToast(t('savedOk'));
+    delete window.STATE.cache.dashboard;
+    navigate('meetings', true);
+  } catch (err) { onGasError(err); }
+}
+
+function modalNewConvocatoria() {
+  const today = new Date().toISOString().slice(0, 10);
+  openModal(t('newConvocatoria'), `
+    <form onsubmit="event.preventDefault(); submitNewConvocatoria();">
+      <label for="m-cv-data">Data</label><input id="m-cv-data" type="date" value="${today}" required>
+      <label for="m-cv-tipus">Tipus</label><select id="m-cv-tipus"><option value="Ordinària">Ordinària</option><option value="Extraordinària">Extraordinària</option></select>
+      <label for="m-cv-hora">Hora</label><input id="m-cv-hora" value="19:00h">
+      <label for="m-cv-ordre">Ordre del dia (un punt per línia)</label><textarea id="m-cv-ordre" rows="4">Lectura acta anterior\nEstat de comptes\nPrecs i preguntes</textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitNewConvocatoria() {
+  const payload = {
+    data: document.getElementById('m-cv-data').value,
+    tipus: document.getElementById('m-cv-tipus').value,
+    hora: document.getElementById('m-cv-hora').value,
+    ordreDelDia: document.getElementById('m-cv-ordre').value
+  };
+  closeModal();
+  try {
+    const res = await callApi('createConvocatoriaDoc', window.STATE.token, payload);
+    showToast('Convocatòria creada');
+    window.open(res.url, '_blank');
+    navigate('meetings', true);
+  } catch (err) { onGasError(err); }
+}
+
+function modalNewActa() {
+  const today = new Date().toISOString().slice(0, 10);
+  openModal(t('newActa'), `
+    <form onsubmit="event.preventDefault(); submitNewActa();">
+      <label for="m-ac-data">Data</label><input id="m-ac-data" type="date" value="${today}" required>
+      <label for="m-ac-ass">Assistents</label><input id="m-ac-ass" placeholder="Pisos assistents...">
+      <label for="m-ac-cont">Acords i desenvolupament</label><textarea id="m-ac-cont" rows="5" required></textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitNewActa() {
+  const payload = {
+    data: document.getElementById('m-ac-data').value,
+    assistents: document.getElementById('m-ac-ass').value,
+    contingut: document.getElementById('m-ac-cont').value
+  };
+  closeModal();
+  try {
+    const res = await callApi('createActaDoc', window.STATE.token, payload);
+    showToast('Acta creada');
+    window.open(res.url, '_blank');
+    navigate('meetings', true);
+  } catch (err) { onGasError(err); }
+}
+
+async function loadWorks() {
+  try {
+    const res = await callApi('getWorksData', window.STATE.token);
+    window.STATE.cache.works = res;
+    renderWorks_(res);
+  } catch (err) { onGasError(err); }
+}
+
+function renderWorks_(res) {
+  const renderTree = (nodes) => '<ul>' + nodes.map(n => n.isFolder ? `<li>📁 <strong>${escapeHtml(n.name)}</strong>${renderTree(n.children || [])}</li>` : `<li><a href="${n.url}" target="_blank" rel="noopener">${escapeHtml(n.name)}</a></li>`).join('') + '</ul>';
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navWorks'))}
+    ${res.isBoard ? `<div class="card"><button type="button" class="btn btn-primary" onclick="modalNewWork()">+ ${t('newWork')}</button></div>` : ''}
+    <div class="card"><h3 style="margin-top:0;">Registre d'obres i reparacions</h3><div class="table-wrap"><table><thead><tr><th>Any</th><th>Títol</th><th>Proveïdor</th><th>Pressupost</th><th>Estat</th></tr></thead><tbody>${res.works.map(w => `<tr><td>${escapeHtml(w.any)}</td><td>${escapeHtml(w.titol)}</td><td>${escapeHtml(w.proveidor)}</td><td>${w.pressupost} €</td><td><span class="badge">${escapeHtml(w.estat)}</span></td></tr>`).join('')}</tbody></table></div></div>
+    <div class="card"><h3 style="margin-top:0;">Documentació a Drive (Reformes i ITE)</h3>${renderTree(res.driveTree)}</div>`;
+}
+
+function modalNewWork() {
+  openModal(t('newWork'), `
+    <form onsubmit="event.preventDefault(); submitNewWork();">
+      <label for="m-wk-any">Any</label><input id="m-wk-any" value="2026" required>
+      <label for="m-wk-titol">Títol</label><input id="m-wk-titol" required>
+      <label for="m-wk-prov">Proveïdor</label><input id="m-wk-prov">
+      <label for="m-wk-pres">Pressupost (€)</label><input id="m-wk-pres" type="number" step="0.01" value="0">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitNewWork() {
+  const payload = {
+    any: document.getElementById('m-wk-any').value,
+    titol: document.getElementById('m-wk-titol').value,
+    proveidor: document.getElementById('m-wk-prov').value,
+    pressupost: document.getElementById('m-wk-pres').value,
+    estat: 'Pressupost'
+  };
+  closeModal();
+  try {
+    await callApi('saveWorkItem', window.STATE.token, payload);
+    showToast(t('savedOk'));
+    navigate('works', true);
+  } catch (err) { onGasError(err); }
+}
+
+async function loadServices() {
+  try {
+    const res = await callApi('getServicesData', window.STATE.token);
+    window.STATE.cache.services = res;
+    renderServices_(res);
+  } catch (err) { onGasError(err); }
+}
+
+function renderServices_(res) {
+  const labelMap = {
+    Companyia: 'Companyia',
+    Data_Renovacio: 'Data de renovació',
+    Telefon_Sinistres: 'Telèfon d\'assistència / sinistres',
+    Empresa_Persona: 'Empresa o persona encarregada',
+    Frequencia: 'Freqüència i dia habitual',
+    Telefon: 'Telèfon de contacte'
+  };
+  const renderConfigList = (sec) => res.configItems
+    .filter(c => c.seccio === sec)
+    .map(c => `
+      <tr>
+        <td style="font-weight:600;width:34%;">${escapeHtml(labelMap[c.clau] || c.clau)}</td>
+        <td>${c.valor ? escapeHtml(c.valor) : '<span style="color:var(--muted);">—</span>'}</td>
+        <td style="color:var(--muted);font-size:12px;">${escapeHtml(c.notes)}</td>
+        ${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditService(${c.rowNumber}, '${escapeHtml(labelMap[c.clau] || c.clau)}', '${escapeHtml(c.valor)}', '${escapeHtml(c.notes)}')">✏️</button></td>` : ''}
+      </tr>
+    `).join('');
+
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navServices'))}
+    <div class="card"><h3 style="margin-top:0;">Proveïdors</h3><div class="table-wrap"><table><thead><tr><th>Servei</th><th>Empresa / Nom</th><th>Telèfon</th><th>Notes</th></tr></thead><tbody>${res.proveidors.map(p => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="card">
+      <h3 style="margin-top:0;">🧹 Neteja</h3>
+      <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;">🛡️ Assegurança</h3>
+      <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
+      <h4 style="margin:14px 0 6px;">Documents de la pòlissa</h4>
+      <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
+    </div>`;
+}
+
+function modalEditService(rowNumber, label, valor, notes) {
+  openModal(label, `
+    <form onsubmit="event.preventDefault(); submitServiceEdit(${rowNumber});">
+      <label for="m-srv-val">${escapeHtml(label)}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
+      <label for="m-srv-not">Notes</label><input id="m-srv-not" value="${escapeHtml(notes)}">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitServiceEdit(rowNumber) {
+  const valor = document.getElementById('m-srv-val').value;
+  const notes = document.getElementById('m-srv-not').value;
+  closeModal();
+  try {
+    await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, valor, notes);
+    showToast(t('savedOk'));
+    navigate('services', true);
+  } catch (err) { onGasError(err); }
+}
+
+async function loadAdmin() {
+  try {
+    const res = await callApi('getAdminData', window.STATE.token);
+    window.STATE.cache.admin = res;
+    renderAdmin_(res);
+  } catch (err) { onGasError(err); }
+}
+
+function renderAdmin_(res) {
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navAdmin'))}
+    <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-primary" href="${res.sheetUrl}" target="_blank" rel="noopener">📊 Obrir Google Sheet Mestre</a><a class="btn" href="${res.driveUrl}" target="_blank" rel="noopener">📁 Obrir Carpeta Drive</a></div>
+    <div class="card"><h3 style="margin-top:0;">Directori de Propietaris i Rols</h3><div class="table-wrap"><table><thead><tr><th>Pis</th><th>Nom</th><th>Correu</th><th>Telèfon</th><th>Rol</th><th>PIN</th><th>Accions</th></tr></thead><tbody>
+    ${res.owners.map(o => `<tr><td>${escapeHtml(o.pis)}</td><td>${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td>${escapeHtml(o.correu)}</td><td>${escapeHtml(o.telefon)}</td><td><select aria-label="Rol ${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>Veí</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>President</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>Secretari</option></select></td><td>${o.hasPin ? '✅' : '—'}</td><td><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">Fixar PIN</button></td></tr>`).join('')}
+    </tbody></table></div></div>`;
+}
+
+async function changeRole(rowNumber, rol) {
+  try {
+    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, rol });
+    showToast(t('savedOk'));
+  } catch (err) { onGasError(err); }
+}
+
+function modalResetPin(rowNumber) {
+  openModal('Fixar PIN temporal', `
+    <form onsubmit="event.preventDefault(); submitResetPin(${rowNumber});">
+      <label for="m-adm-pin">Nou PIN (4–12 caràcters)</label><input id="m-adm-pin" minlength="4" maxlength="12" required>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitResetPin(rowNumber) {
+  const resetPin = document.getElementById('m-adm-pin').value.trim();
+  closeModal();
+  try {
+    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, resetPin });
+    showToast(t('savedOk'));
+    navigate('admin', true);
+  } catch (err) { onGasError(err); }
+}

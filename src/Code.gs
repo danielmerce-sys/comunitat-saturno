@@ -1,5 +1,5 @@
 /**
- * Punt d'entrada de la Web App (per incrustar a Google Sites) i menú del Sheet.
+ * Punt d'entrada de la Web App i API JSON per a GitHub Pages.
  */
 
 function doGet() {
@@ -19,4 +19,55 @@ function onOpen() {
     .createMenu('🏢 Comunitat Saturno')
     .addItem('Inicialitzar pestanyes del Dashboard', 'setupMasterWorkbook')
     .addToUi();
+}
+
+/**
+ * API JSON per a GitHub Pages (crides fetch POST amb text/plain per evitar CORS preflight).
+ */
+function doPost(e) {
+  const ALLOWED = {
+    requestPinCode: requestPinCode,
+    loginWithPin: loginWithPin,
+    logoutSession: logoutSession,
+    setUserLanguage: setUserLanguage,
+    bootstrapAll: bootstrapAll,
+    clearDriveCache: clearDriveCache,
+    getDashboardData: getDashboardData,
+    getMyProfile: getMyProfile,
+    updateMyProfile: updateMyProfile,
+    createCorrentPagamentCertificat: createCorrentPagamentCertificat,
+    getTreasuryData: getTreasuryData,
+    importCaixaBankCsvText: importCaixaBankCsvText,
+    processPendingBankFolder: processPendingBankFolder,
+    updateBankMovement: updateBankMovement,
+    getMeetingsData: getMeetingsData,
+    savePendingTopic: savePendingTopic,
+    createConvocatoriaDoc: createConvocatoriaDoc,
+    createActaDoc: createActaDoc,
+    getWorksData: getWorksData,
+    saveWorkItem: saveWorkItem,
+    getServicesData: getServicesData,
+    updateServiceConfigRow: updateServiceConfigRow,
+    getAdminData: getAdminData,
+    saveAdminOwner: saveAdminOwner
+  };
+
+  try {
+    const body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');
+    const fn = ALLOWED[body.action];
+    if (!fn) {
+      return jsonResponse_({ ok: false, error: 'UNKNOWN_ACTION' });
+    }
+    const args = Array.isArray(body.args) ? body.args : [];
+    const result = fn.apply(null, args);
+    return jsonResponse_(result);
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: err && err.message ? err.message : String(err) });
+  }
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
 }
