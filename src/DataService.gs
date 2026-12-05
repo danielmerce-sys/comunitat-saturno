@@ -1,0 +1,435 @@
+/**
+ * Servei de dades per als 7 mòduls del Dashboard.
+ */
+
+function listFolderFiles_(folderId, maxDepth, currentDepth) {
+  const depth = currentDepth || 0;
+  const max = maxDepth !== undefined ? maxDepth : 1;
+  const folder = DriveApp.getFolderById(folderId);
+  const items = [];
+
+  const files = folder.getFiles();
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.getName().startsWith('~$')) continue;
+    items.push({
+      id: f.getId(),
+      name: f.getName(),
+      mimeType: f.getMimeType(),
+      url: f.getUrl(),
+      updated: Utilities.formatDate(f.getLastUpdated(), 'Europe/Madrid', 'yyyy-MM-dd')
+    });
+  }
+
+  if (depth < max) {
+    const subs = folder.getFolders();
+    while (subs.hasNext()) {
+      const sub = subs.next();
+      items.push({
+        id: sub.getId(),
+        name: sub.getName(),
+        isFolder: true,
+        url: sub.getUrl(),
+        children: listFolderFiles_(sub.getId(), max, depth + 1)
+      });
+    }
+  }
+
+  return items.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function getLatestBankBalance_() {
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
+  if (sheet && sheet.getLastRow() >= 2) {
+    const lastRow = sheet.getLastRow();
+    const vals = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+    const last = vals[vals.length - 1];
+    const pendingCount = vals.filter(r => String(r[7] || '').toLowerCase().includes('pendent')).length;
+    return {
+      saldo: Number(last[4]) || 0,
+      lastDate: String(last[1] || ''),
+      pendingReview: pendingCount
+    };
+  }
+  // Fallback a Despeses 26 cel·la B2
+  const d26 = getSheetByTrimmedName('Despeses 26');
+  if (d26) {
+    return { saldo: Number(d26.getRange('B2').getValue()) || 0, lastDate: '2026', pendingReview: 0 };
+  }
+  return { saldo: 0, lastDate: '', pendingReview: 0 };
+}
+
+function getPendingTopicsList_() {
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getValues();
+  return data
+    .filter(r => r[2])
+    .map((r, i) => ({
+      rowNumber: i + 2,
+      id: String(r[0] || ''),
+      dataAlta: String(r[1] || ''),
+      titol: String(r[2] || ''),
+      detall: String(r[3] || ''),
+      proposatPer: String(r[4] || ''),
+      estat: String(r[5] || 'Obert'),
+      prioritat: String(r[6] || 'Mitjana')
+    }));
+}
+
+function getDashboardData(token) {
+  const session = getSession_(token);
+  const bank = getLatestBankBalance_();
+  const topics = getPendingTopicsList_().filter(t => t.estat !== 'Resolt');
+  const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
+
+  return {
+    ok: true,
+    session,
+    bank,
+    openTopicsCount: topics.length,
+    topics: topics.slice(0, 5),
+    comunicats: comunicats.slice(0, 5)
+  };
+}
+
+// ---------- MÒDUL 2: EL MEU PIS ----------
+
+function getMyProfile(token) {
+  const session = getSession_(token);
+  const table = getOwnerTable_();
+  const me = table.rows.find(r => r.rowNumber === session.rowNumber);
+  if (!me) throw new Error('Propietari no trobat.');
+
+  // Buscar resident associat al mateix pis
+  let resident = { nom: '', cognoms: '', correu: '', telefon: '' };
+  const resSheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
+  if (resSheet && resSheet.getLastRow() >= 3 && me.pis) {
+    const resData = resSheet.getRange(3, 1, resSheet.getLastRow() - 2, 7).getValues();
+    const match = resData.find(r => String(r[1] || '').trim().toLowerCase() === me.pis.toLowerCase());
+    if (match) {
+      resident = {
+        nom: String(match[2] || ''),
+        cognoms: String(match[3] || ''),
+        correu: String(match[4] || ''),
+        telefon: String(match[5] || '')
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    owner: {
+      pis: me.pis,
+      nom: me.nom,
+      cognoms: me.cognoms,
+      correu: me.correu,
+      telefon: me.telefon,
+      rol: me.rol || CONFIG.ROLES.VEI,
+      idioma: me.idioma || 'ca'
+    },
+    resident
+  };
+}
+
+function updateMyProfile(token, payload) {
+  const session = getSession_(token);
+  const table = getOwnerTable_();
+  const row = session.rowNumber;
+
+  if (table.colMap['Nom'] !== undefined && payload.nom !== undefined) {
+    table.sheet.getRange(row, table.colMap['Nom'] + 1).setValue(String(payload.nom).trim());
+  }
+  if (table.colMap['Cognoms'] !== undefined && payload.cognoms !== undefined) {
+    table.sheet.getRange(row, table.colMap['Cognoms'] + 1).setValue(String(payload.cognoms).trim());
+  }
+  if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
+    table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
+  }
+  if (table.colMap['PIN_Hash'] !== undefined && payload.newPin && String(payload.newPin).trim().length >= 4) {
+    table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(hashText_(String(payload.newPin).trim()));
+  }
+
+  return { ok: true };
+}
+
+// ---------- MÒDUL 3: TRESORERIA ----------
+
+function getTreasuryData(token, yearSuffix) {
+  const session = getSession_(token);
+  const yr = String(yearSuffix || '26');
+
+  // Moviments bancaris
+  const movSheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
+  let movements = [];
+  if (movSheet && movSheet.getLastRow() >= 2) {
+    const vals = movSheet.getRange(2, 1, movSheet.getLastRow() - 1, 10).getValues();
+    movements = vals
+      .filter(r => r[0])
+      .map(r => ({
+        idHash: String(r[0]),
+        data: String(r[1]),
+        concepte: String(r[2]),
+        import: Number(r[3]) || 0,
+        saldo: Number(r[4]) || 0,
+        tipus: String(r[5]),
+        categoria: String(r[6]),
+        estat: String(r[7]),
+        referencia: String(r[8] || '')
+      }))
+      .reverse();
+  }
+
+  // Quotes (Ingresos XX)
+  const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+  let quotas = [];
+  if (ingSheet && ingSheet.getLastRow() >= 3) {
+    const lastCol = Math.min(ingSheet.getLastColumn(), 17);
+    const headers = ingSheet.getRange(2, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+    const rows = ingSheet.getRange(3, 1, ingSheet.getLastRow() - 2, lastCol).getValues();
+    quotas = rows
+      .filter(r => r[1])
+      .map((r, idx) => ({
+        rowNumber: idx + 3,
+        pis: String(r[1] || ''),
+        nom: String(r[2] || ''),
+        months: headers.slice(3, 15).map((m, mIdx) => ({
+          label: m,
+          colIndex: mIdx + 4,
+          val: r[mIdx + 3] !== undefined ? String(r[mIdx + 3]) : ''
+        })),
+        total: r[16] !== undefined ? String(r[16]) : ''
+      }));
+  }
+
+  const bancoFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.BANCO, 0);
+  const taxesFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.TAXES, 0);
+
+  return {
+    ok: true,
+    isBoard: session.isBoard,
+    bank: getLatestBankBalance_(),
+    movements,
+    quotas,
+    bancoFiles,
+    taxesFiles
+  };
+}
+
+function updateBankMovement(token, idHash, categoria, estat, referencia) {
+  requireBoard_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
+  if (!sheet || sheet.getLastRow() < 2) throw new Error('Sense moviments.');
+  const hashes = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+  const idx = hashes.findIndex(r => String(r[0]) === String(idHash));
+  if (idx === -1) throw new Error('Moviment no trobat.');
+  const row = idx + 2;
+  sheet.getRange(row, 7, 1, 3).setValues([[categoria, estat, referencia]]);
+  return { ok: true };
+}
+
+// ---------- MÒDUL 4: REUNIONS I ACTES ----------
+
+function getMeetingsData(token) {
+  const session = getSession_(token);
+  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0);
+  const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
+  const topics = getPendingTopicsList_();
+
+  return {
+    ok: true,
+    isBoard: session.isBoard,
+    convocatories: convFiles.filter(f => f.name.toLowerCase().includes('convocat')),
+    actes: convFiles.filter(f => f.name.toLowerCase().includes('acta')),
+    altresDocs: convFiles.filter(f => !f.name.toLowerCase().includes('convocat') && !f.name.toLowerCase().includes('acta')),
+    comunicats,
+    topics
+  };
+}
+
+function savePendingTopic(token, payload) {
+  const session = getSession_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
+  const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+
+  if (payload.rowNumber && session.isBoard) {
+    sheet.getRange(Number(payload.rowNumber), 3, 1, 5).setValues([[
+      payload.titol,
+      payload.detall || '',
+      payload.proposatPer || session.pis,
+      payload.estat || 'Obert',
+      payload.prioritat || 'Mitjana'
+    ]]);
+  } else {
+    const id = 'T-' + Date.now().toString().slice(-5);
+    sheet.appendRow([
+      id,
+      nowStr,
+      String(payload.titol || '').trim(),
+      String(payload.detall || '').trim(),
+      `${session.pis} (${session.nom})`,
+      'Obert',
+      session.isBoard ? (payload.prioritat || 'Mitjana') : 'Proposta veí'
+    ]);
+  }
+  return { ok: true };
+}
+
+// ---------- MÒDUL 5: OBRES I ITE ----------
+
+function getWorksData(token) {
+  const session = getSession_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
+  let works = [];
+  if (sheet && sheet.getLastRow() >= 2) {
+    const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
+    works = vals
+      .filter(r => r[2])
+      .map((r, i) => ({
+        rowNumber: i + 2,
+        id: String(r[0]),
+        any: String(r[1]),
+        titol: String(r[2]),
+        descripcio: String(r[3]),
+        proveidor: String(r[4]),
+        pressupost: Number(r[5]) || 0,
+        importFinal: Number(r[6]) || 0,
+        estat: String(r[7] || 'Pressupost'),
+        enllac: String(r[8] || ''),
+        data: String(r[9] || '')
+      }))
+      .reverse();
+  }
+
+  const driveTree = listFolderFiles_(CONFIG.DRIVE_FOLDERS.REFORMES, 2);
+  return { ok: true, isBoard: session.isBoard, works, driveTree };
+}
+
+function saveWorkItem(token, payload) {
+  requireBoard_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
+  const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+
+  if (payload.rowNumber) {
+    sheet.getRange(Number(payload.rowNumber), 2, 1, 9).setValues([[
+      payload.any,
+      payload.titol,
+      payload.descripcio || '',
+      payload.proveidor || '',
+      Number(payload.pressupost) || 0,
+      Number(payload.importFinal) || 0,
+      payload.estat || 'Pressupost',
+      payload.enllac || '',
+      nowStr
+    ]]);
+  } else {
+    const id = 'OBR-' + Date.now().toString().slice(-5);
+    sheet.appendRow([
+      id,
+      payload.any || '2026',
+      payload.titol,
+      payload.descripcio || '',
+      payload.proveidor || '',
+      Number(payload.pressupost) || 0,
+      Number(payload.importFinal) || 0,
+      payload.estat || 'Pressupost',
+      payload.enllac || '',
+      nowStr
+    ]);
+  }
+  return { ok: true };
+}
+
+// ---------- MÒDUL 6: SERVEIS ----------
+
+function getServicesData(token) {
+  const session = getSession_(token);
+
+  // Proveïdors
+  const provSheet = getSheetByTrimmedName(CONFIG.SHEETS.PROVEIDORS);
+  let proveidors = [];
+  if (provSheet && provSheet.getLastRow() >= 2) {
+    const vals = provSheet.getRange(2, 1, provSheet.getLastRow() - 1, 6).getValues();
+    proveidors = vals
+      .filter(r => r[1] || r[2])
+      .map(r => ({
+        servei: String(r[1] || ''),
+        nom: String(r[2] || ''),
+        telefon: String(r[3] || ''),
+        notes: String(r[4] || '')
+      }));
+  }
+
+  // Config Assegurança i Neteja
+  const servSheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
+  let configItems = [];
+  if (servSheet && servSheet.getLastRow() >= 2) {
+    const vals = servSheet.getRange(2, 1, servSheet.getLastRow() - 1, 4).getValues();
+    configItems = vals.map((r, i) => ({
+      rowNumber: i + 2,
+      seccio: String(r[0]),
+      clau: String(r[1]),
+      valor: String(r[2]),
+      notes: String(r[3])
+    }));
+  }
+
+  const assegurancaFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.ASSEGURANCA, 1);
+
+  return { ok: true, isBoard: session.isBoard, proveidors, configItems, assegurancaFiles };
+}
+
+function updateServiceConfigRow(token, rowNumber, valor, notes) {
+  requireBoard_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
+  sheet.getRange(Number(rowNumber), 3, 1, 2).setValues([[valor, notes]]);
+  return { ok: true };
+}
+
+// ---------- MÒDUL 7: ADMINISTRACIÓ (NOMÉS JUNTA) ----------
+
+function getAdminData(token) {
+  requireBoard_(token);
+  const table = getOwnerTable_();
+  const ss = getMasterSpreadsheet();
+  return {
+    ok: true,
+    owners: table.rows.map(r => ({
+      rowNumber: r.rowNumber,
+      pis: r.pis,
+      nom: r.nom,
+      cognoms: r.cognoms,
+      correu: r.correu,
+      telefon: r.telefon,
+      rol: r.rol || CONFIG.ROLES.VEI,
+      hasPin: Boolean(r.pinHash),
+      actiu: r.actiu || 'Sí'
+    })),
+    sheetUrl: ss.getUrl(),
+    driveUrl: 'https://drive.google.com/drive/folders/' + CONFIG.DRIVE_FOLDERS.ROOT
+  };
+}
+
+function saveAdminOwner(token, payload) {
+  requireBoard_(token);
+  const table = getOwnerTable_();
+  const row = Number(payload.rowNumber);
+  if (!row) throw new Error('Fila no vàlida.');
+
+  if (table.colMap['Rol'] !== undefined && payload.rol !== undefined) {
+    table.sheet.getRange(row, table.colMap['Rol'] + 1).setValue(payload.rol);
+  }
+  if (table.colMap['Actiu'] !== undefined && payload.actiu !== undefined) {
+    table.sheet.getRange(row, table.colMap['Actiu'] + 1).setValue(payload.actiu);
+  }
+  if (table.colMap['Correu'] !== undefined && payload.correu !== undefined) {
+    table.sheet.getRange(row, table.colMap['Correu'] + 1).setValue(String(payload.correu).trim());
+  }
+  if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
+    table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
+  }
+  if (table.colMap['PIN_Hash'] !== undefined && payload.resetPin) {
+    table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(hashText_(String(payload.resetPin).trim()));
+  }
+  return { ok: true };
+}

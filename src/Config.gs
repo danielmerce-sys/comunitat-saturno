@@ -1,0 +1,147 @@
+/**
+ * Configuració global i inicialització del llibre mestre de Comunitat Saturno.
+ */
+
+const CONFIG = {
+  COMMUNITY_NAME: 'Comunitat Saturno',
+  ADDRESS: 'Camí Nou, 14 · Caldes d\'Estrac',
+  CIF: 'H59118687',
+  IBAN: 'ES47 2100 0543 7902 0011 8898',
+
+  // IDs de les carpetes actuals de Google Drive
+  DRIVE_FOLDERS: {
+    ROOT: '1aNbIq5J6AhPfRn5BVHL7ybrXSU9m5heF',
+    ASSEGURANCA: '1MuG7HVht0Qp8kBQeCAAQmTA8Pdv5s1_W',
+    BANCO: '1p8HriSOQE0YnuhsqH3jwRzWJbQNQINaF',
+    CERTIFICATS: '1riEqvFRdXjtv9Fs_0-S-3KbmE0DGLrYm',
+    COMUNICATS: '1qpmBlu8d-xaTc1h-tYySx2o1eRwvGOKK',
+    CONVOCATORIES_ACTES: '1xwkmxagi5cx6GPHt6ZbvyitkE5GZGX7q',
+    NETEJA: '1faeZbs9OA9r_D-Uy2_WirqF7dx_OOVQG',
+    REFORMES: '1-1sezIzolsKZlQeM6KshJExmMDXRLbk1',
+    TAXES: '1BjvzGzaZZoKJJaWfdCyQwYilDIECfhVW'
+  },
+
+  SHEETS: {
+    PROPIETARIS: 'Propietaris',
+    RESIDENTS: 'Resients',
+    PROVEIDORS: 'Proveïdors',
+    MOVIMENTS_BANC: 'Moviments_Banc',
+    REFORMES: 'Reformes_Incidencies',
+    SERVEIS_CONFIG: 'Asseguranca_Neteja',
+    TEMES_PENDENTS: 'Temes_Pendents'
+  },
+
+  ROLES: {
+    VEI: 'Veí',
+    PRESIDENT: 'President',
+    SECRETARI: 'Secretari'
+  }
+};
+
+/**
+ * Retorna el Google Sheet actiu (vinculat al script).
+ */
+function getMasterSpreadsheet() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+/**
+ * Cerca una pestanya pel nom (tolerant espais inicials/finals com ' Ingresos 20').
+ */
+function getSheetByTrimmedName(name) {
+  const ss = getMasterSpreadsheet();
+  const exact = ss.getSheetByName(name);
+  if (exact) return exact;
+  const target = name.trim().toLowerCase();
+  const sheets = ss.getSheets();
+  for (let i = 0; i < sheets.length; i++) {
+    if (sheets[i].getName().trim().toLowerCase() === target) {
+      return sheets[i];
+    }
+  }
+  return null;
+}
+
+/**
+ * Funció d'inicialització segura: no esborra cap dada existent.
+ * Afegeix les columnes de control a Propietaris i crea les noves pestanyes.
+ */
+function setupMasterWorkbook() {
+  const ss = getMasterSpreadsheet();
+
+  // 1. Afegir columnes de control a Propietaris (fila 2 = capçaleres, columna B+)
+  const propSheet = getSheetByTrimmedName(CONFIG.SHEETS.PROPIETARIS);
+  if (propSheet) {
+    const headerRow = 2;
+    const lastCol = Math.max(propSheet.getLastColumn(), 8);
+    const headers = propSheet.getRange(headerRow, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+    const needed = ['Rol', 'PIN_Hash', 'Idioma', 'Actiu'];
+    let nextCol = lastCol + 1;
+    // Reutilitza columnes buides al final si n'hi ha, o afegeix al final
+    needed.forEach(colName => {
+      if (!headers.includes(colName)) {
+        propSheet.getRange(headerRow, nextCol).setValue(colName).setFontWeight('bold');
+        nextCol++;
+      }
+    });
+  }
+
+  // 2. Crear Moviments_Banc
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.MOVIMENTS_BANC, [
+    'ID_Hash', 'Data', 'Concepte', 'Import', 'Saldo', 'Tipus', 'Categoria', 'Estat_Conciliacio', 'Referencia_Pis_Factura', 'Data_Importacio'
+  ]);
+
+  // 3. Crear Reformes_Incidencies
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REFORMES, [
+    'ID', 'Any', 'Titol', 'Descripcio', 'Proveidor', 'Pressupost_EUR', 'Import_Final_EUR', 'Estat', 'Enllac_Drive', 'Data_Actualitzacio'
+  ]);
+
+  // 4. Crear Asseguranca_Neteja (fitxa clau-valor editable)
+  const servSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.SERVEIS_CONFIG, [
+    'Seccio', 'Clau', 'Valor', 'Notes'
+  ]);
+  if (servSheet.getLastRow() <= 1) {
+    servSheet.getRange(2, 1, 6, 4).setValues([
+      ['Assegurança', 'Companyia', 'Catalana Occident', 'Pòlissa edifici Saturno'],
+      ['Assegurança', 'Data_Renovacio', '', 'Actualitzar amb la data de renovació anual'],
+      ['Assegurança', 'Telefon_Sinistres', '', 'Afegir telèfon d\'assistència'],
+      ['Neteja', 'Empresa_Persona', 'Limpiezas Tria', 'Veure carpeta Neteja/'],
+      ['Neteja', 'Frequencia', 'Cada dues setmanes, normalment els dimarts', 'Horari habitual de neteja'],
+      ['Neteja', 'Telefon', '', 'Contacte del servei de neteja']
+    ]);
+  }
+
+  // 5. Crear Temes_Pendents
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.TEMES_PENDENTS, [
+    'ID', 'Data_Alta', 'Titol', 'Detall', 'Proposat_Per', 'Estat', 'Prioritat'
+  ]);
+
+  // 6. Assegurar subcarpetes per a importació bancària (Banco/Pendents i Banco/Processats)
+  ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Pendents');
+  ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Processats');
+
+  try {
+    SpreadsheetApp.getUi().alert('✅ Inicialització completada!\n\nS\'han preparat les pestanyes i les subcarpetes de Banco/ sense modificar les dades existents.');
+  } catch (e) {
+    Logger.log('Setup completat correctament.');
+  }
+}
+
+function ensureSheetWithHeaders_(ss, sheetName, headers) {
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function ensureDriveSubfolder_(parentId, folderName) {
+  const parent = DriveApp.getFolderById(parentId);
+  const it = parent.getFoldersByName(folderName);
+  if (it.hasNext()) return it.next();
+  return parent.createFolder(folderName);
+}

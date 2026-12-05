@@ -1,0 +1,474 @@
+<script>
+window.STATE = {
+  token: null,
+  session: null,
+  lang: 'ca',
+  activeNav: 'dashboard'
+};
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function switchLoginLang(lang) {
+  window.STATE.lang = lang;
+  document.getElementById('login-lang-ca').classList.toggle('active', lang === 'ca');
+  document.getElementById('login-lang-es').classList.toggle('active', lang === 'es');
+  document.getElementById('lbl-login-title').textContent = t('loginTitle');
+  document.getElementById('lbl-login-sub').textContent = t('loginSub');
+  document.getElementById('lbl-email').textContent = t('email');
+  document.getElementById('lbl-pin').textContent = t('pin');
+  document.getElementById('btn-login').textContent = t('loginBtn');
+  document.getElementById('btn-send-code').textContent = t('sendCodeBtn');
+}
+
+function doRequestCode() {
+  const email = document.getElementById('login-email').value.trim();
+  const msg = document.getElementById('login-msg');
+  msg.style.color = 'var(--muted)';
+  msg.textContent = t('loading');
+  google.script.run
+    .withSuccessHandler(res => {
+      if (res.ok) {
+        msg.style.color = 'var(--success)';
+        msg.textContent = t('codeSent');
+      } else {
+        msg.style.color = 'var(--danger)';
+        msg.textContent = res.error;
+      }
+    })
+    .withFailureHandler(err => {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = err.message;
+    })
+    .requestPinCode(email, window.STATE.lang);
+}
+
+function doLogin() {
+  const email = document.getElementById('login-email').value.trim();
+  const pin = document.getElementById('login-pin').value.trim();
+  const msg = document.getElementById('login-msg');
+  msg.style.color = 'var(--muted)';
+  msg.textContent = t('loading');
+  google.script.run
+    .withSuccessHandler(res => {
+      if (res.ok) {
+        window.STATE.token = res.token;
+        window.STATE.session = res.session;
+        window.STATE.lang = res.session.idioma || 'ca';
+        enterApp();
+      } else {
+        msg.style.color = 'var(--danger)';
+        msg.textContent = res.error;
+      }
+    })
+    .withFailureHandler(err => {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = err.message;
+    })
+    .loginWithPin(email, pin);
+}
+
+function doLogout() {
+  google.script.run.logoutSession(window.STATE.token);
+  window.STATE.token = null;
+  window.STATE.session = null;
+  document.getElementById('app-view').classList.add('hidden');
+  document.getElementById('login-view').classList.remove('hidden');
+}
+
+function switchAppLang(lang) {
+  window.STATE.lang = lang;
+  document.getElementById('app-lang-ca').classList.toggle('active', lang === 'ca');
+  document.getElementById('app-lang-es').classList.toggle('active', lang === 'es');
+  document.getElementById('btn-logout').textContent = t('logout');
+  google.script.run.setUserLanguage(window.STATE.token, lang);
+  renderSidebar();
+  navigate(window.STATE.activeNav);
+}
+
+function enterApp() {
+  document.getElementById('login-view').classList.add('hidden');
+  document.getElementById('app-view').classList.remove('hidden');
+  const s = window.STATE.session;
+  document.getElementById('user-badge').textContent = `${s.pis || ''} · ${s.nom} (${s.rol})`;
+  document.getElementById('app-lang-ca').classList.toggle('active', window.STATE.lang === 'ca');
+  document.getElementById('app-lang-es').classList.toggle('active', window.STATE.lang === 'es');
+  document.getElementById('btn-logout').textContent = t('logout');
+  renderSidebar();
+  navigate('dashboard');
+}
+
+function renderSidebar() {
+  const s = window.STATE.session;
+  const items = [
+    { id: 'dashboard', icon: '📊', label: t('navDashboard') },
+    { id: 'myflat', icon: '🏠', label: t('navMyFlat') },
+    { id: 'treasury', icon: '💶', label: t('navTreasury') },
+    { id: 'meetings', icon: '📝', label: t('navMeetings') },
+    { id: 'works', icon: '🛠️', label: t('navWorks') },
+    { id: 'services', icon: '🧹', label: t('navServices') }
+  ];
+  if (s && s.isBoard) {
+    items.push({ id: 'admin', icon: '⚙️', label: t('navAdmin') });
+  }
+  const nav = document.getElementById('sidebar-nav');
+  nav.innerHTML = items.map(it =>
+    `<button class="nav-btn ${window.STATE.activeNav === it.id ? 'active' : ''}" onclick="navigate('${it.id}')">${it.icon} ${escapeHtml(it.label)}</button>`
+  ).join('');
+}
+
+function navigate(id) {
+  window.STATE.activeNav = id;
+  renderSidebar();
+  const main = document.getElementById('main-content');
+  main.innerHTML = `<div class="card">${t('loading')}</div>`;
+
+  if (id === 'dashboard') loadDashboard();
+  else if (id === 'myflat') loadMyFlat();
+  else if (id === 'treasury') loadTreasury('26');
+  else if (id === 'meetings') loadMeetings();
+  else if (id === 'works') loadWorks();
+  else if (id === 'services') loadServices();
+  else if (id === 'admin') loadAdmin();
+}
+
+// ---------- 1. TAULER ----------
+function loadDashboard() {
+  google.script.run.withSuccessHandler(res => {
+    const main = document.getElementById('main-content');
+    main.innerHTML = `
+      <div class="grid-kpi">
+        <div class="card">
+          <div class="kpi-label">${t('bankBalance')}</div>
+          <div class="kpi-val">${res.bank.saldo.toFixed(2)} €</div>
+          <div style="font-size:12px;color:var(--muted);">${escapeHtml(res.bank.lastDate)}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">${t('openTopics')}</div>
+          <div class="kpi-val">${res.openTopicsCount}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">${t('pendingReview')}</div>
+          <div class="kpi-val">${res.bank.pendingReview}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">${t('openTopics')}</h3>
+        ${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `
+          <table>
+            <thead><tr><th>Tema</th><th>Estat</th><th>Prioritat</th></tr></thead>
+            <tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td><td>${escapeHtml(tp.prioritat)}</td></tr>`).join('')}</tbody>
+          </table>
+        `}
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">${t('recentNotices')}</h3>
+        ${res.comunicats.length === 0 ? '<p style="color:var(--muted);">—</p>' : `
+          <ul>${res.comunicats.map(c => `<li><a href="${c.url}" target="_blank">${escapeHtml(c.name)}</a> (${c.updated})</li>`).join('')}</ul>
+        `}
+      </div>
+    `;
+  }).getDashboardData(window.STATE.token);
+}
+
+// ---------- 2. EL MEU PIS ----------
+function loadMyFlat() {
+  google.script.run.withSuccessHandler(res => {
+    const o = res.owner;
+    const r = res.resident;
+    document.getElementById('main-content').innerHTML = `
+      <div class="card">
+        <h2 style="margin-top:0;">${t('myFlatTitle')} — ${escapeHtml(o.pis)}</h2>
+        <label>Nom</label>
+        <input id="pf-nom" value="${escapeHtml(o.nom)}">
+        <label>Cognoms</label>
+        <input id="pf-cognoms" value="${escapeHtml(o.cognoms)}">
+        <label>Telèfon</label>
+        <input id="pf-tel" value="${escapeHtml(o.telefon)}">
+        <label>${t('newPin')}</label>
+        <input id="pf-pin" type="password" placeholder="••••">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="saveMyFlat()">${t('save')}</button>
+          <button class="btn" onclick="generateMyCert()">📄 ${t('downloadCert')}</button>
+        </div>
+      </div>
+      ${r.nom ? `
+        <div class="card">
+          <h3 style="margin-top:0;">Resident / Llogater</h3>
+          <p>${escapeHtml(r.nom)} ${escapeHtml(r.cognoms)} · ${escapeHtml(r.telefon)}</p>
+        </div>
+      ` : ''}
+    `;
+  }).getMyProfile(window.STATE.token);
+}
+
+function saveMyFlat() {
+  const payload = {
+    nom: document.getElementById('pf-nom').value,
+    cognoms: document.getElementById('pf-cognoms').value,
+    telefon: document.getElementById('pf-tel').value,
+    newPin: document.getElementById('pf-pin').value
+  };
+  google.script.run.withSuccessHandler(() => showToast(t('savedOk'))).updateMyProfile(window.STATE.token, payload);
+}
+
+function generateMyCert() {
+  google.script.run.withSuccessHandler(res => {
+    window.open(res.url, '_blank');
+  }).createCorrentPagamentCertificat(window.STATE.token);
+}
+
+// ---------- 3. TRESORERIA ----------
+function loadTreasury(yr) {
+  google.script.run.withSuccessHandler(res => {
+    const main = document.getElementById('main-content');
+    main.innerHTML = `
+      ${res.isBoard ? `
+        <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <input type="file" id="csv-file-input" accept=".csv" style="width:auto;margin:0;">
+          <button class="btn btn-primary" onclick="uploadBankCsv()">⬆️ ${t('importCsv')}</button>
+          <button class="btn" onclick="syncBankFolder()">📁 ${t('processFolder')}</button>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <h3 style="margin-top:0;">Moviments bancaris (${res.movements.length})</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Data</th><th>Concepte</th><th>Import</th><th>Saldo</th><th>Categoria</th><th>Estat</th></tr></thead>
+            <tbody>
+              ${res.movements.slice(0, 60).map(m => `
+                <tr>
+                  <td>${escapeHtml(m.data)}</td>
+                  <td>${escapeHtml(m.concepte)}</td>
+                  <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
+                  <td>${m.saldo.toFixed(2)} €</td>
+                  <td>${escapeHtml(m.categoria)}</td>
+                  <td><span class="badge ${m.estat.includes('Pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Taxes i Documents Bancaris</h3>
+        <ul>
+          ${res.taxesFiles.concat(res.bancoFiles).map(f => `<li><a href="${f.url}" target="_blank">${escapeHtml(f.name)}</a></li>`).join('')}
+        </ul>
+      </div>
+    `;
+  }).getTreasuryData(window.STATE.token, yr);
+}
+
+function uploadBankCsv() {
+  const input = document.getElementById('csv-file-input');
+  if (!input.files || !input.files[0]) return showToast('Selecciona un fitxer .csv');
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    google.script.run.withSuccessHandler(res => {
+      showToast(`Importats: ${res.inserted} nous · Duplicats ignorats: ${res.duplicates}`);
+      loadTreasury('26');
+    }).importCaixaBankCsvText(window.STATE.token, e.target.result);
+  };
+  reader.readAsText(input.files[0], 'UTF-8');
+}
+
+function syncBankFolder() {
+  google.script.run.withSuccessHandler(res => {
+    showToast(`Fitxers: ${res.filesProcessed} · Nous: ${res.totalInserted} · Duplicats: ${res.totalDuplicates}`);
+    loadTreasury('26');
+  }).processPendingBankFolder(window.STATE.token);
+}
+
+// ---------- 4. REUNIONS I ACTES ----------
+function loadMeetings() {
+  google.script.run.withSuccessHandler(res => {
+    document.getElementById('main-content').innerHTML = `
+      ${res.isBoard ? `
+        <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="promptNewConvocatoria()">+ ${t('newConvocatoria')}</button>
+          <button class="btn" onclick="promptNewActa()">+ ${t('newActa')}</button>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <h3 style="margin-top:0;">Convocatòries i Actes</h3>
+        <ul>
+          ${res.convocatories.concat(res.actes).map(f => `<li><a href="${f.url}" target="_blank">${escapeHtml(f.name)}</a></li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h3 style="margin:0;">Temes pendents</h3>
+          <button class="btn btn-sm" onclick="promptNewTopic()">+ ${t('proposeTopic')}</button>
+        </div>
+        <table style="margin-top:10px;">
+          <thead><tr><th>Títol</th><th>Proposat per</th><th>Estat</th></tr></thead>
+          <tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td>${escapeHtml(tp.proposatPer)}</td><td><span class="badge">${escapeHtml(tp.estat)}</span></td></tr>`).join('')}</tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Comunicats i Reglament</h3>
+        <ul>
+          ${res.altresDocs.concat(res.comunicats).map(f => `<li><a href="${f.url}" target="_blank">${escapeHtml(f.name)}</a></li>`).join('')}
+        </ul>
+      </div>
+    `;
+  }).getMeetingsData(window.STATE.token);
+}
+
+function promptNewTopic() {
+  const titol = prompt('Títol del tema:');
+  if (!titol) return;
+  const detall = prompt('Detall (opcional):') || '';
+  google.script.run.withSuccessHandler(() => { showToast(t('savedOk')); loadMeetings(); })
+    .savePendingTopic(window.STATE.token, { titol, detall });
+}
+
+function promptNewConvocatoria() {
+  const data = prompt('Data (YYYY-MM-DD):', new Date().toISOString().slice(0, 10));
+  if (!data) return;
+  const tipus = confirm('Acceptar = Ordinària | Cancel·lar = Extraordinària') ? 'Ordinària' : 'Extraordinària';
+  const ordreDelDia = prompt('Punts de l\'ordre del dia (un per línia):', 'Lectura acta anterior\nEstat de comptes\nPrecs i preguntes');
+  if (!ordreDelDia) return;
+  google.script.run.withSuccessHandler(res => {
+    showToast('Convocatòria creada a Drive');
+    window.open(res.url, '_blank');
+    loadMeetings();
+  }).createConvocatoriaDoc(window.STATE.token, { data, tipus, ordreDelDia });
+}
+
+function promptNewActa() {
+  const data = prompt('Data de la reunió (YYYY-MM-DD):', new Date().toISOString().slice(0, 10));
+  if (!data) return;
+  const contingut = prompt('Resum d\'acords:');
+  if (!contingut) return;
+  google.script.run.withSuccessHandler(res => {
+    showToast('Acta creada a Drive');
+    window.open(res.url, '_blank');
+    loadMeetings();
+  }).createActaDoc(window.STATE.token, { data, contingut });
+}
+
+// ---------- 5. OBRES I ITE ----------
+function loadWorks() {
+  google.script.run.withSuccessHandler(res => {
+    const renderTree = (nodes) => '<ul>' + nodes.map(n => n.isFolder
+      ? `<li>📁 <strong>${escapeHtml(n.name)}</strong>${renderTree(n.children || [])}</li>`
+      : `<li><a href="${n.url}" target="_blank">${escapeHtml(n.name)}</a></li>`
+    ).join('') + '</ul>';
+
+    document.getElementById('main-content').innerHTML = `
+      ${res.isBoard ? `<div class="card"><button class="btn btn-primary" onclick="promptNewWork()">+ ${t('newWork')}</button></div>` : ''}
+      <div class="card">
+        <h3 style="margin-top:0;">Registre d'obres i reparacions</h3>
+        <table>
+          <thead><tr><th>Any</th><th>Títol</th><th>Proveïdor</th><th>Pressupost</th><th>Estat</th></tr></thead>
+          <tbody>${res.works.map(w => `<tr><td>${escapeHtml(w.any)}</td><td>${escapeHtml(w.titol)}</td><td>${escapeHtml(w.proveidor)}</td><td>${w.pressupost} €</td><td><span class="badge">${escapeHtml(w.estat)}</span></td></tr>`).join('')}</tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">Documentació a Drive (Reformes i ITE)</h3>
+        ${renderTree(res.driveTree)}
+      </div>
+    `;
+  }).getWorksData(window.STATE.token);
+}
+
+function promptNewWork() {
+  const titol = prompt('Títol de l\'obra o reparació:');
+  if (!titol) return;
+  const proveidor = prompt('Proveïdor:') || '';
+  const pressupost = prompt('Pressupost (€):', '0') || '0';
+  google.script.run.withSuccessHandler(() => { showToast(t('savedOk')); loadWorks(); })
+    .saveWorkItem(window.STATE.token, { any: '2026', titol, proveidor, pressupost, estat: 'Pressupost' });
+}
+
+// ---------- 6. SERVEIS ----------
+function loadServices() {
+  google.script.run.withSuccessHandler(res => {
+    document.getElementById('main-content').innerHTML = `
+      <div class="card">
+        <h3 style="margin-top:0;">Proveïdors</h3>
+        <table>
+          <thead><tr><th>Servei</th><th>Empresa / Nom</th><th>Telèfon</th><th>Notes</th></tr></thead>
+          <tbody>${res.proveidors.map(p => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">Neteja i Assegurança</h3>
+        <p class="badge badge-ok">${t('cleaningNote')}</p>
+        <table style="margin-top:10px;">
+          <thead><tr><th>Secció</th><th>Dada</th><th>Valor</th><th>Notes</th></tr></thead>
+          <tbody>${res.configItems.map(c => `<tr><td>${escapeHtml(c.seccio)}</td><td>${escapeHtml(c.clau)}</td><td>${escapeHtml(c.valor)}</td><td>${escapeHtml(c.notes)}</td></tr>`).join('')}</tbody>
+        </table>
+        <h4 style="margin-bottom:6px;">Documents Assegurança</h4>
+        <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
+      </div>
+    `;
+  }).getServicesData(window.STATE.token);
+}
+
+// ---------- 7. ADMINISTRACIÓ ----------
+function loadAdmin() {
+  google.script.run.withSuccessHandler(res => {
+    document.getElementById('main-content').innerHTML = `
+      <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a class="btn btn-primary" href="${res.sheetUrl}" target="_blank">📊 Obrir Google Sheet Mestre</a>
+        <a class="btn" href="${res.driveUrl}" target="_blank">📁 Obrir Carpeta Drive</a>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">Directori de Propietaris i Rols</h3>
+        <table>
+          <thead><tr><th>Pis</th><th>Nom</th><th>Correu</th><th>Telèfon</th><th>Rol</th><th>PIN</th><th>Accions</th></tr></thead>
+          <tbody>
+            ${res.owners.map(o => `
+              <tr>
+                <td>${escapeHtml(o.pis)}</td>
+                <td>${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td>
+                <td>${escapeHtml(o.correu)}</td>
+                <td>${escapeHtml(o.telefon)}</td>
+                <td>
+                  <select onchange="changeRole(${o.rowNumber}, this.value)" style="margin:0;padding:4px;">
+                    <option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>Veí</option>
+                    <option value="President" ${o.rol === 'President' ? 'selected' : ''}>President</option>
+                    <option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>Secretari</option>
+                  </select>
+                </td>
+                <td>${o.hasPin ? '✅' : '—'}</td>
+                <td><button class="btn btn-sm" onclick="resetUserPin(${o.rowNumber})">Fixar PIN</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }).getAdminData(window.STATE.token);
+}
+
+function changeRole(rowNumber, rol) {
+  google.script.run.withSuccessHandler(() => showToast(t('savedOk')))
+    .saveAdminOwner(window.STATE.token, { rowNumber, rol });
+}
+
+function resetUserPin(rowNumber) {
+  const resetPin = prompt('Nou PIN temporal (mín. 4 dígits):');
+  if (!resetPin || resetPin.length < 4) return;
+  google.script.run.withSuccessHandler(() => { showToast(t('savedOk')); loadAdmin(); })
+    .saveAdminOwner(window.STATE.token, { rowNumber, resetPin });
+}
+</script>
