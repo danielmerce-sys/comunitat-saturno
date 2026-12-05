@@ -476,10 +476,23 @@ async function loadTreasury(yr) {
 }
 
 function parseDateDMY_(str) {
-  const parts = String(str || '').trim().split(/[\/\-]/);
-  if (parts.length !== 3) return null;
-  if (parts[0].length === 4) return { y: parts[0], m: Number(parts[1]) }; // YYYY-MM-DD
-  return { y: parts[2], m: Number(parts[1]) }; // DD/MM/YYYY
+  const s = String(str || '').trim();
+  if (!s) return null;
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) return { y: dmy[3], m: Number(dmy[2]), d: Number(dmy[1]) };
+  const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (iso) return { y: iso[1], m: Number(iso[2]), d: Number(iso[3]) };
+  const dt = new Date(s);
+  if (!isNaN(dt.getTime())) {
+    return { y: String(dt.getFullYear()), m: dt.getMonth() + 1, d: dt.getDate() };
+  }
+  return null;
+}
+
+function formatDateShort_(str) {
+  const p = parseDateDMY_(str);
+  if (!p) return String(str || '');
+  return `${String(p.d).padStart(2, '0')}/${String(p.m).padStart(2, '0')}/${p.y}`;
 }
 
 function renderTreasury_(res) {
@@ -607,6 +620,34 @@ function renderTreasury_(res) {
       </div>
     </div>
 
+    ${(() => {
+      const byCat = {};
+      yearMovs.forEach(m => {
+        const v = Number(m.import) || 0;
+        if (v < 0) {
+          const cat = m.categoria || 'Altres';
+          byCat[cat] = (byCat[cat] || 0) + Math.abs(v);
+        }
+      });
+      const catList = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+      if (catList.length === 0) return '';
+      return `<div class="card">
+        <h3 style="margin-top:0;">${t('expensesByCategory')} (${selYear === 'ALL' ? t('filterAll') : selYear})</h3>
+        ${catList.map(([cat, amt]) => {
+          const pct = totalOut > 0 ? Math.round((amt / totalOut) * 100) : 0;
+          return `<div style="margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+              <span><strong>${escapeHtml(cat)}</strong></span>
+              <span>-${amt.toFixed(2)} € (${pct}%)</span>
+            </div>
+            <div style="height:8px;background:#f1f5f9;border-radius:999px;overflow:hidden;">
+              <div style="height:100%;width:${pct}%;background:#dc2626;border-radius:999px;"></div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
+    })()}
+
     <div class="card">
       <h3 style="margin-top:0;">${t('bankMovements')} (${filteredMovs.length})</h3>
       <div class="filter-pills">
@@ -626,7 +667,7 @@ function renderTreasury_(res) {
             ? `<td style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm" style="background:#dcfce7;border-color:#86efac;color:#166534;" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar">✓</button>` : ''}<button type="button" class="btn btn-sm" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">✏️</button></td>`
             : '';
           return `<tr>
-            <td>${escapeHtml(m.data)}</td>
+            <td>${escapeHtml(formatDateShort_(m.data))}</td>
             <td>${escapeHtml(m.concepte)}</td>
             <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
             <td>${m.saldo.toFixed(2)} €</td>

@@ -153,6 +153,7 @@ const I18N = {
     deficit: 'Déficit',
     monthlyTrend: 'Tendencia mensual',
     annualTrend: 'Tendencia anual',
+    expensesByCategory: 'Gastos por tipo de gasto',
     bankMovements: 'Movimientos bancarios',
     filterAll: 'Todos',
     filterPend: 'Pendientes de revisar',
