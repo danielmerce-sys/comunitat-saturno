@@ -158,8 +158,21 @@ function enterApp() {
   document.getElementById('app-lang-ca').classList.toggle('active', window.STATE.lang === 'ca');
   document.getElementById('app-lang-es').classList.toggle('active', window.STATE.lang === 'es');
   document.getElementById('btn-logout').textContent = t('logout');
+  window.STATE.activeNav = 'dashboard';
   renderSidebar();
-  navigate('dashboard');
+  document.getElementById('main-content').innerHTML = `<div class="card">${t('loading')}</div>`;
+  google.script.run.withFailureHandler(onGasError).withSuccessHandler(all => {
+    window.STATE.cache = {
+      dashboard: all.dashboard,
+      myflat: all.myflat,
+      treasury: all.treasury,
+      meetings: all.meetings,
+      works: all.works,
+      services: all.services,
+      admin: all.admin
+    };
+    renderDashboard_(all.dashboard);
+  }).bootstrapAll(window.STATE.token);
 }
 
 function renderSidebar() {

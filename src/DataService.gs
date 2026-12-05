@@ -482,3 +482,21 @@ function saveAdminOwner(token, payload) {
   }
   return { ok: true };
 }
+
+/**
+ * Càrrega única de tots els mòduls en un sol viatge al servidor.
+ */
+function bootstrapAll(token) {
+  const session = getSession_(token);
+  return {
+    ok: true,
+    dashboard: getDashboardData(token),
+    myflat: getMyProfile(token),
+    treasury: getTreasuryData(token, '26'),
+    meetings: getMeetingsData(token),
+    works: getWorksData(token),
+    services: getServicesData(token),
+    admin: session.isBoard ? getAdminData(token) : null
+  };
+}
+
