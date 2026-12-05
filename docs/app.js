@@ -54,8 +54,16 @@ function togglePinVisibility(inputId, btn) {
 
 function openModal(title, htmlBody) {
   document.getElementById('modal-title').textContent = title;
-  document.getElementById('modal-body').innerHTML = htmlBody;
+  const body = document.getElementById('modal-body');
+  body.innerHTML = htmlBody;
   document.getElementById('modal-backdrop').classList.remove('hidden');
+  const firstField = body.querySelector('input, textarea, select');
+  if (firstField) {
+    setTimeout(() => {
+      firstField.focus();
+      if (typeof firstField.select === 'function') firstField.select();
+    }, 20);
+  }
 }
 
 function closeModal() {
