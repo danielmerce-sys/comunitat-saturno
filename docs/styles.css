@@ -186,6 +186,25 @@
     padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 100;
   }
 
+  .loading-bar {
+    height: 4px;
+    width: 100%;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 10px;
+  }
+  .loading-bar > div {
+    height: 100%;
+    width: 40%;
+    background: var(--primary);
+    border-radius: 999px;
+    animation: cs-slide 1.2s infinite ease-in-out;
+  }
+  @keyframes cs-slide {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(350%); }
+  }
   @media (max-width: 768px) {
     .layout { flex-direction: column; }
     .sidebar {

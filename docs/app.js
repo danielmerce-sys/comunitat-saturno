@@ -198,7 +198,11 @@ async function enterApp() {
   if (window.STATE.cache && window.STATE.cache.dashboard) {
     renderDashboard_(window.STATE.cache.dashboard);
   } else {
-    document.getElementById('main-content').innerHTML = `<div class="card">${t('loading')}</div>`;
+    document.getElementById('main-content').innerHTML = `
+      <div class="card">
+        <div style="font-weight:600;">${t('loadingFirstTime')}</div>
+        <div class="loading-bar"><div></div></div>
+      </div>`;
   }
 
   try {
