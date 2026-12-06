@@ -15,5 +15,5 @@ Portal web per a la comunitat de veïns **Comunitat Saturno** (Camí Nou, 14 · 
 - [src/BankImport.gs](src/BankImport.gs) — Importador de CSV de CaixaBankNow amb detecció de duplicats per `ID_Hash` i auto-classificació.
 - [src/DataService.gs](src/DataService.gs) — API dels 7 mòduls del Dashboard.
 - [src/DocsGenerator.gs](src/DocsGenerator.gs) — Generador automàtic de Convocatòries, Actes i Certificats a Google Docs.
-- [src/Code.gs](src/Code.gs) — `doGet()` i menú personalitzat al Google Sheet.
-- [src/Index.html](src/Index.html), [src/Styles.html](src/Styles.html), [src/I18n.html](src/I18n.html), [src/App.html](src/App.html) — Interfície web bilingüe (**CA / ES**).
+- [src/Code.gs](src/Code.gs) — API JSON (`doPost()`) per a GitHub Pages i menú personalitzat al Google Sheet.
+- [docs/index.html](docs/index.html), [docs/styles.css](docs/styles.css), [docs/i18n.js](docs/i18n.js), [docs/app.js](docs/app.js) — Interfície web bilingüe (**CA / ES**) publicada a GitHub Pages.

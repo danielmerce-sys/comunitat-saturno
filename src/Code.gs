@@ -3,15 +3,19 @@
  */
 
 function doGet() {
-  return HtmlService.createTemplateFromFile('Index')
-    .evaluate()
+  const url = 'https://danielmerce-sys.github.io/comunitat-saturno/';
+  return HtmlService.createHtmlOutput(
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Comunitat Saturno — Portal</title></head>' +
+    '<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafd;color:#1f1f1f;">' +
+    '<div style="background:#fff;padding:28px;border-radius:16px;border:1px solid #c4c7c5;text-align:center;max-width:400px;">' +
+    '<h2 style="margin-top:0;">🏢 Comunitat Saturno</h2>' +
+    '<p style="color:#444746;font-size:14px;">El portal web està disponible a GitHub Pages:</p>' +
+    '<a href="' + url + '" target="_top" style="display:inline-block;background:#0b57d0;color:#fff;padding:10px 20px;border-radius:999px;text-decoration:none;font-weight:500;">Obrir el Portal</a>' +
+    '</div></body></html>'
+  )
     .setTitle('Comunitat Saturno — Portal')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-}
-
-function include(filename) {
-  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function onOpen() {
