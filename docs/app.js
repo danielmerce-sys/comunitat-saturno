@@ -1147,43 +1147,130 @@ function renderServices_(res) {
         <td style="font-weight:600;width:34%;">${escapeHtml(labelMap[c.clau] || c.clau)}</td>
         <td>${c.valor ? escapeHtml(c.valor) : '<span style="color:var(--muted);">—</span>'}</td>
         <td style="color:var(--muted);font-size:12px;">${escapeHtml(c.notes)}</td>
-        ${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditService(${c.rowNumber}, '${escapeHtml(labelMap[c.clau] || c.clau)}', '${escapeHtml(c.valor)}', '${escapeHtml(c.notes)}')">✏️</button></td>` : ''}
+        ${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditService(${c.rowNumber})">✏️</button></td>` : ''}
       </tr>
     `).join('');
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navServices'))}
-    <div class="card"><h3 style="margin-top:0;">${t('providers')}</h3><div class="table-wrap"><table><thead><tr><th>${t('colService')}</th><th>${t('colCompany')}</th><th>${t('phone')}</th><th>${t('colNotes')}</th></tr></thead><tbody>${res.proveidors.map(p => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="card">
-      <h3 style="margin-top:0;">🧹 ${t('cleaningTitle')}</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <h3 style="margin:0;">${t('providers')}</h3>
+        ${res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalEditProvider(null)">+ ${t('newProvider')}</button>` : ''}
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>${t('colService')}</th><th>${t('colCompany')}</th><th>${t('phone')}</th><th>${t('colNotes')}</th>${res.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead><tbody>${res.proveidors.map(p => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td>${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditProvider(${p.rowNumber})">✏️</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <h3 style="margin:0;">🧹 ${t('cleaningTitle')}</h3>
+        ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="modalEditService(null, 'Neteja')">+ ${t('addField')}</button>` : ''}
+      </div>
       <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
     </div>
     <div class="card">
-      <h3 style="margin-top:0;">🛡️ ${t('insuranceTitle')}</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <h3 style="margin:0;">🛡️ ${t('insuranceTitle')}</h3>
+        ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="modalEditService(null, 'Assegurança')">+ ${t('addField')}</button>` : ''}
+      </div>
       <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
       <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
       <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
     </div>`;
 }
 
-function modalEditService(rowNumber, label, valor, notes) {
-  openModal(label, `
-    <form onsubmit="event.preventDefault(); submitServiceEdit(${rowNumber});">
-      <label for="m-srv-val">${escapeHtml(label)}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
+function modalEditService(rowNumber, defaultSec) {
+  const items = (window.STATE.cache.services && window.STATE.cache.services.configItems) || [];
+  const item = rowNumber ? items.find(c => c.rowNumber === rowNumber) : null;
+  const seccio = item ? item.seccio : (defaultSec || 'Neteja');
+  const clau = item ? item.clau : '';
+  const valor = item ? item.valor : '';
+  const notes = item ? item.notes : '';
+  const title = item ? t('editField') : t('addField');
+
+  openModal(title, `
+    <form onsubmit="event.preventDefault(); submitServiceEdit(${item ? item.rowNumber : 'null'});">
+      <label for="m-srv-sec">${t('sectionLabel')}</label>
+      <select id="m-srv-sec">
+        <option value="Neteja" ${seccio === 'Neteja' ? 'selected' : ''}>🧹 ${t('cleaningTitle')}</option>
+        <option value="Assegurança" ${seccio === 'Assegurança' ? 'selected' : ''}>🛡️ ${t('insuranceTitle')}</option>
+      </select>
+      <label for="m-srv-clau">${t('fieldKeyLabel')}</label><input id="m-srv-clau" value="${escapeHtml(clau)}" required>
+      <label for="m-srv-val">${t('valueLabel')}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
       <label for="m-srv-not">${t('colNotes')}</label><input id="m-srv-not" value="${escapeHtml(notes)}">
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
-        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
+        ${item ? `<button type="button" class="btn btn-sm" style="color:var(--danger);border-color:var(--danger);" onclick="deleteServiceField(${item.rowNumber})">${t('deleteBtn')}</button>` : '<span></span>'}
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+          <button type="submit" class="btn btn-primary">${t('save')}</button>
+        </div>
       </div>
     </form>`);
 }
 
 async function submitServiceEdit(rowNumber) {
+  const seccio = document.getElementById('m-srv-sec').value;
+  const clau = document.getElementById('m-srv-clau').value.trim();
   const valor = document.getElementById('m-srv-val').value;
   const notes = document.getElementById('m-srv-not').value;
   closeModal();
   try {
-    await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, valor, notes);
+    await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, valor, notes, seccio, clau, false);
+    showToast(t('savedOk'));
+    navigate('services', true);
+  } catch (err) { onGasError(err); }
+}
+
+async function deleteServiceField(rowNumber) {
+  if (!confirm(t('confirmDelete'))) return;
+  closeModal();
+  try {
+    await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, '', '', '', '', true);
+    showToast(t('savedOk'));
+    navigate('services', true);
+  } catch (err) { onGasError(err); }
+}
+
+function modalEditProvider(rowNumber) {
+  const provs = (window.STATE.cache.services && window.STATE.cache.services.proveidors) || [];
+  const p = rowNumber ? provs.find(x => x.rowNumber === rowNumber) : null;
+  const title = p ? t('editProvider') : t('newProvider');
+  openModal(title, `
+    <form onsubmit="event.preventDefault(); submitProviderEdit(${p ? p.rowNumber : 'null'});">
+      <label for="m-prv-servei">${t('colService')}</label><input id="m-prv-servei" value="${escapeHtml(p ? p.servei : '')}" required>
+      <label for="m-prv-nom">${t('colCompany')}</label><input id="m-prv-nom" value="${escapeHtml(p ? p.nom : '')}" required>
+      <label for="m-prv-tel">${t('phone')}</label><input id="m-prv-tel" type="tel" value="${escapeHtml(p ? p.telefon : '')}">
+      <label for="m-prv-notes">${t('colNotes')}</label><input id="m-prv-notes" value="${escapeHtml(p ? p.notes : '')}">
+      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
+        ${p ? `<button type="button" class="btn btn-sm" style="color:var(--danger);border-color:var(--danger);" onclick="deleteProviderRow(${p.rowNumber})">${t('deleteBtn')}</button>` : '<span></span>'}
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+          <button type="submit" class="btn btn-primary">${t('save')}</button>
+        </div>
+      </div>
+    </form>`);
+}
+
+async function submitProviderEdit(rowNumber) {
+  const data = {
+    rowNumber: rowNumber,
+    servei: document.getElementById('m-prv-servei').value.trim(),
+    nom: document.getElementById('m-prv-nom').value.trim(),
+    telefon: document.getElementById('m-prv-tel').value.trim(),
+    notes: document.getElementById('m-prv-notes').value.trim()
+  };
+  closeModal();
+  try {
+    await callApi('saveProviderRow', window.STATE.token, data);
+    showToast(t('savedOk'));
+    navigate('services', true);
+  } catch (err) { onGasError(err); }
+}
+
+async function deleteProviderRow(rowNumber) {
+  if (!confirm(t('confirmDelete'))) return;
+  closeModal();
+  try {
+    await callApi('saveProviderRow', window.STATE.token, { rowNumber, deleteRow: true });
     showToast(t('savedOk'));
     navigate('services', true);
   } catch (err) { onGasError(err); }

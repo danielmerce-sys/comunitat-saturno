@@ -453,13 +453,14 @@ function getServicesData(token) {
     }
     proveidors = allVals
       .slice(startIdx)
-      .filter(r => r[1] || r[2])
-      .map(r => ({
+      .map((r, idx) => ({
+        rowNumber: startIdx + idx + 1,
         servei: String(r[1] || ''),
         nom: String(r[2] || ''),
         telefon: String(r[3] || ''),
         notes: String(r[4] || '')
-      }));
+      }))
+      .filter(p => p.servei || p.nom);
   }
 
   // Config Assegurança i Neteja
@@ -481,10 +482,46 @@ function getServicesData(token) {
   return { ok: true, isBoard: session.isBoard, proveidors, configItems, assegurancaFiles };
 }
 
-function updateServiceConfigRow(token, rowNumber, valor, notes) {
+function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, deleteRow) {
   requireBoard_(token);
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
-  sheet.getRange(Number(rowNumber), 3, 1, 2).setValues([[valor, notes]]);
+  const rn = Number(rowNumber);
+  if (deleteRow && rn >= 2) {
+    sheet.deleteRow(rn);
+    return { ok: true };
+  }
+  if (rn >= 2) {
+    if (seccio !== undefined && clau !== undefined) {
+      sheet.getRange(rn, 1, 1, 4).setValues([[String(seccio || '').trim(), String(clau || '').trim(), String(valor || ''), String(notes || '')]]);
+    } else {
+      sheet.getRange(rn, 3, 1, 2).setValues([[String(valor || ''), String(notes || '')]]);
+    }
+  } else {
+    sheet.appendRow([String(seccio || 'Neteja').trim(), String(clau || '').trim(), String(valor || ''), String(notes || '')]);
+  }
+  return { ok: true };
+}
+
+function saveProviderRow(token, data) {
+  requireBoard_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.PROVEIDORS);
+  if (!sheet) throw new Error('SHEET_NOT_FOUND');
+  const rn = Number(data && data.rowNumber);
+  if (data && data.deleteRow && rn >= 2) {
+    sheet.deleteRow(rn);
+    return { ok: true };
+  }
+  const rowVals = [
+    String((data && data.servei) || '').trim(),
+    String((data && data.nom) || '').trim(),
+    String((data && data.telefon) || '').trim(),
+    String((data && data.notes) || '').trim()
+  ];
+  if (rn >= 2) {
+    sheet.getRange(rn, 2, 1, 4).setValues([rowVals]);
+  } else {
+    sheet.appendRow(['', rowVals[0], rowVals[1], rowVals[2], rowVals[3]]);
+  }
   return { ok: true };
 }
 

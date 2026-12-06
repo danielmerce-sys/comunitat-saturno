@@ -50,6 +50,7 @@ function doPost(e) {
     saveWorkItem: saveWorkItem,
     getServicesData: getServicesData,
     updateServiceConfigRow: updateServiceConfigRow,
+    saveProviderRow: saveProviderRow,
     getAdminData: getAdminData,
     saveAdminOwner: saveAdminOwner
   };
