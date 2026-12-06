@@ -28,7 +28,10 @@ const CONFIG = {
     MOVIMENTS_BANC: 'Moviments_Banc',
     REFORMES: 'Reformes_Incidencies',
     SERVEIS_CONFIG: 'Asseguranca_Neteja',
-    TEMES_PENDENTS: 'Temes_Pendents'
+    TEMES_PENDENTS: 'Temes_Pendents',
+    REUNIONS: 'Reunions',
+    PUNTS_REUNIO: 'Punts_Reunio',
+    ACTUACIONS_DOCS: 'Actuacions_Documents'
   },
 
   ROLES: {
@@ -123,12 +126,30 @@ function setupMasterWorkbook() {
     'ID', 'Data_Alta', 'Titol', 'Detall', 'Proposat_Per', 'Estat', 'Prioritat'
   ]);
 
-  // 6. Assegurar subcarpetes per a importació bancària (Banco/Pendents i Banco/Processats)
+  // 6. Crear Reunions, Punts_Reunio i Actuacions_Documents
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [
+    'ID_Reunio', 'Tipus', 'Data', 'Hora', 'Lloc', 'Estat', 'Assistents',
+    'Doc_Convocatoria_ID', 'Doc_Convocatoria_URL', 'Doc_Acta_ID', 'Doc_Acta_URL', 'Observacions'
+  ]);
+
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
+    'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
+    'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
+    'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
+  ]);
+
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.ACTUACIONS_DOCS, [
+    'ID_Relacio', 'Tipus_Entitat', 'ID_Entitat', 'Tipus_Doc', 'Nom_Doc',
+    'Drive_File_ID', 'URL', 'ID_Moviment_Banc', 'Data_Alta', 'Pujat_Per'
+  ]);
+
+  // 7. Assegurar subcarpetes per a importació bancària i plantilles de reunions
   ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Pendents');
   ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Processats');
+  ensureMeetingTemplates_();
 
   try {
-    SpreadsheetApp.getUi().alert('✅ Inicialització completada!\n\nS\'han preparat les pestanyes i les subcarpetes de Banco/ sense modificar les dades existents.');
+    SpreadsheetApp.getUi().alert('✅ Inicialització completada!\n\nS\'han preparat les pestanyes (incloses Reunions, Punts_Reunio i Actuacions_Documents), les plantilles i les subcarpetes sense modificar les dades existents.');
   } catch (e) {
     Logger.log('Setup completat correctament.');
   }

@@ -57,6 +57,11 @@ function listFolderFilesUncached_(folderId, max, depth) {
   return items.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function clearFolderCache_(folderId) {
+  const cache = CacheService.getScriptCache();
+  cache.removeAll([`drv_${folderId}_0`, `drv_${folderId}_1`, `drv_${folderId}_2`]);
+}
+
 function clearDriveCache(token) {
   getSession_(token);
   const cache = CacheService.getScriptCache();
@@ -116,6 +121,8 @@ function getDashboardData(token) {
   const bank = getLatestBankBalance_();
   const topics = getPendingTopicsList_().filter(t => t.estat !== 'Resolt');
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
+  const reunions = getStructuredReunions_();
+  const latestActa = reunions.find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada') || reunions[0] || null;
 
   return {
     ok: true,
@@ -123,7 +130,14 @@ function getDashboardData(token) {
     bank,
     openTopicsCount: topics.length,
     topics: topics.slice(0, 5),
-    comunicats: comunicats.slice(0, 5)
+    comunicats: comunicats.slice(0, 5),
+    latestActa: latestActa ? {
+      idReunio: latestActa.idReunio,
+      data: latestActa.data,
+      tipus: latestActa.tipus,
+      estat: latestActa.estat,
+      stats: latestActa.stats
+    } : null
   };
 }
 
@@ -322,11 +336,138 @@ function updateBankMovement(token, idHash, categoria, estat, referencia) {
 
 // ---------- MÒDUL 4: REUNIONS I ACTES ----------
 
+function getEntityDocumentsList_() {
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.ACTUACIONS_DOCS);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
+  return vals
+    .filter(r => r[0])
+    .map((r, i) => ({
+      rowNumber: i + 2,
+      idRelacio: String(r[0] || ''),
+      tipusEntitat: String(r[1] || ''),
+      idEntitat: String(r[2] || ''),
+      tipusDoc: String(r[3] || 'Altre'),
+      nomDoc: String(r[4] || ''),
+      driveFileId: String(r[5] || ''),
+      url: String(r[6] || ''),
+      idMovimentBanc: String(r[7] || ''),
+      dataAlta: String(r[8] || ''),
+      pujatPer: String(r[9] || '')
+    }));
+}
+
+function getStructuredReunions_() {
+  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+  if (!rSheet || rSheet.getLastRow() < 2) return [];
+  const rVals = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 12).getValues();
+
+  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+  let allPunts = [];
+  if (pSheet && pSheet.getLastRow() >= 2) {
+    const pVals = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 15).getValues();
+    allPunts = pVals
+      .filter(r => r[0])
+      .map((r, i) => ({
+        rowNumber: i + 2,
+        idPunt: String(r[0] || ''),
+        idReunio: String(r[1] || ''),
+        ordre: Number(r[2]) || (i + 1),
+        titol: String(r[3] || ''),
+        descripcio: String(r[4] || ''),
+        origenTemaId: String(r[5] || ''),
+        decisio: String(r[6] || 'Pendent'),
+        detallAcord: String(r[7] || ''),
+        requereixActuacio: String(r[8] || 'Sí') !== 'No',
+        estatExecucio: String(r[9] || 'No fet'),
+        responsable: String(r[10] || ''),
+        dataLimit: String(r[11] || ''),
+        dataCompliment: String(r[12] || ''),
+        idActuacioObra: String(r[13] || ''),
+        notesSeguiment: String(r[14] || '')
+      }));
+  }
+
+  const docs = getEntityDocumentsList_();
+  const docsByEntity = {};
+  docs.forEach(d => {
+    const key = `${d.tipusEntitat}:${d.idEntitat}`;
+    if (!docsByEntity[key]) docsByEntity[key] = [];
+    docsByEntity[key].push(d);
+  });
+
+  return rVals
+    .filter(r => r[0])
+    .map((r, i) => {
+      const idReunio = String(r[0] || '');
+      const punts = allPunts
+        .filter(p => p.idReunio === idReunio)
+        .sort((a, b) => a.ordre - b.ordre)
+        .map(p => Object.assign({}, p, {
+          docs: docsByEntity[`Punt_Reunio:${p.idPunt}`] || []
+        }));
+
+      const approvedExec = punts.filter(p => p.decisio === 'Aprovat' && p.requereixActuacio);
+      const fets = approvedExec.filter(p => p.estatExecucio === 'Fet').length;
+      const enCurs = approvedExec.filter(p => p.estatExecucio === 'En curs').length;
+      const noFets = approvedExec.filter(p => p.estatExecucio !== 'Fet' && p.estatExecucio !== 'En curs').length;
+      const total = approvedExec.length;
+      const percentatge = total > 0 ? Math.round((fets / total) * 100) : 0;
+
+      return {
+        rowNumber: i + 2,
+        idReunio,
+        tipus: String(r[1] || 'Ordinària'),
+        data: r[2] instanceof Date ? Utilities.formatDate(r[2], 'Europe/Madrid', 'yyyy-MM-dd') : String(r[2] || ''),
+        hora: String(r[3] || ''),
+        lloc: String(r[4] || ''),
+        estat: String(r[5] || 'Esborrany_Convocatoria'),
+        assistents: String(r[6] || ''),
+        docConvId: String(r[7] || ''),
+        docConvUrl: String(r[8] || ''),
+        docActaId: String(r[9] || ''),
+        docActaUrl: String(r[10] || ''),
+        observacions: String(r[11] || ''),
+        punts,
+        docs: docsByEntity[`Reunio:${idReunio}`] || [],
+        stats: { total, fets, enCurs, noFets, percentatge }
+      };
+    })
+    .reverse();
+}
+
 function getMeetingsData(token) {
   const session = getSession_(token);
-  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0);
+  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0)
+    .filter(f => !f.isFolder && f.name !== '_Plantilles');
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
   const topics = getPendingTopicsList_();
+  const reunions = getStructuredReunions_();
+  const documents = getEntityDocumentsList_();
+
+  let works = [];
+  const wSheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
+  if (wSheet && wSheet.getLastRow() >= 2) {
+    works = wSheet.getRange(2, 1, wSheet.getLastRow() - 1, 4).getValues()
+      .filter(r => r[0] && r[2])
+      .map(r => ({ id: String(r[0]), any: String(r[1]), titol: String(r[2]) }))
+      .reverse();
+  }
+
+  let recentMovements = [];
+  const mSheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
+  if (mSheet && mSheet.getLastRow() >= 2) {
+    recentMovements = mSheet.getRange(2, 1, mSheet.getLastRow() - 1, 5).getValues()
+      .filter(r => r[0])
+      .slice(-40)
+      .reverse()
+      .map(r => ({
+        idHash: String(r[0]),
+        data: String(r[1] || ''),
+        concepte: String(r[2] || ''),
+        import: Number(r[3]) || 0
+      }));
+  }
 
   return {
     ok: true,
@@ -335,8 +476,318 @@ function getMeetingsData(token) {
     actes: convFiles.filter(f => f.name.toLowerCase().includes('acta')),
     altresDocs: convFiles.filter(f => !f.name.toLowerCase().includes('convocat') && !f.name.toLowerCase().includes('acta')),
     comunicats,
-    topics
+    topics,
+    reunions,
+    documents,
+    works,
+    recentMovements
   };
+}
+
+function saveMeeting(token, payload) {
+  requireBoard_(token);
+  const ss = getMasterSpreadsheet();
+  const rSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [
+    'ID_Reunio', 'Tipus', 'Data', 'Hora', 'Lloc', 'Estat', 'Assistents',
+    'Doc_Convocatoria_ID', 'Doc_Convocatoria_URL', 'Doc_Acta_ID', 'Doc_Acta_URL', 'Observacions'
+  ]);
+  const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
+    'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
+    'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
+    'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
+  ]);
+
+  const idReunio = String(payload.idReunio || ('REU-' + String(payload.data || '').slice(0, 4) + '-' + Date.now().toString().slice(-4)));
+  const dataStr = String(payload.data || Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'));
+  const tipus = String(payload.tipus || 'Ordinària');
+  const hora = String(payload.hora || '19:00h');
+  const lloc = String(payload.lloc || 'Vestíbul / Escala');
+  const obs = String(payload.observacions || '');
+
+  const existingRows = rSheet.getLastRow() >= 2 ? rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 1).getValues() : [];
+  const idx = existingRows.findIndex(r => String(r[0]) === idReunio);
+
+  if (idx !== -1) {
+    const row = idx + 2;
+    rSheet.getRange(row, 2, 1, 4).setValues([[tipus, dataStr, hora, lloc]]);
+    rSheet.getRange(row, 12).setValue(obs);
+  } else {
+    rSheet.appendRow([
+      idReunio, tipus, dataStr, hora, lloc, 'Esborrany_Convocatoria', '', '', '', '', '', obs
+    ]);
+  }
+
+  // Afegir punts inicials si s'han passat
+  if (Array.isArray(payload.punts) && payload.punts.length > 0) {
+    payload.punts.forEach((pt, i) => {
+      const titol = String(pt.titol || '').trim();
+      if (!titol) return;
+      const idPunt = 'P-' + Date.now().toString().slice(-5) + '-' + (i + 1);
+      pSheet.appendRow([
+        idPunt, idReunio, i + 1, titol, String(pt.descripcio || ''), String(pt.origenTemaId || ''),
+        'Pendent', '', pt.requereixActuacio === false ? 'No' : 'Sí', 'No fet', '', '', '', '', ''
+      ]);
+      if (pt.origenTemaId) {
+        markTopicStatusById_(pt.origenTemaId, 'Assignat');
+      }
+    });
+  }
+
+  SpreadsheetApp.flush();
+  return { ok: true, idReunio };
+}
+
+function markTopicStatusById_(topicId, newStatus) {
+  const tSheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
+  if (!tSheet || tSheet.getLastRow() < 2) return;
+  const ids = tSheet.getRange(2, 1, tSheet.getLastRow() - 1, 1).getValues();
+  const idx = ids.findIndex(r => String(r[0]) === String(topicId));
+  if (idx !== -1) {
+    tSheet.getRange(idx + 2, 6).setValue(newStatus);
+  }
+}
+
+function saveMeetingPoint(token, payload) {
+  requireBoard_(token);
+  const ss = getMasterSpreadsheet();
+  const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
+    'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
+    'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
+    'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
+  ]);
+
+  const idReunio = String(payload.idReunio || '');
+  if (!idReunio) throw new Error('Falta ID_Reunio');
+
+  if (payload.idPunt) {
+    const ids = pSheet.getLastRow() >= 2 ? pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues() : [];
+    const idx = ids.findIndex(r => String(r[0]) === String(payload.idPunt));
+    if (idx === -1) throw new Error('Punt no trobat.');
+    const row = idx + 2;
+    pSheet.getRange(row, 3, 1, 3).setValues([[
+      Number(payload.ordre) || 1,
+      String(payload.titol || '').trim(),
+      String(payload.descripcio || '').trim()
+    ]]);
+    pSheet.getRange(row, 9).setValue(payload.requereixActuacio === false ? 'No' : 'Sí');
+    pSheet.getRange(row, 11, 1, 2).setValues([[
+      String(payload.responsable || ''),
+      String(payload.dataLimit || '')
+    ]]);
+  } else {
+    let nextOrder = 1;
+    if (pSheet.getLastRow() >= 2) {
+      const existing = pSheet.getRange(2, 2, pSheet.getLastRow() - 1, 2).getValues()
+        .filter(r => String(r[0]) === idReunio);
+      nextOrder = existing.length + 1;
+    }
+    const idPunt = 'P-' + Date.now().toString().slice(-6);
+    pSheet.appendRow([
+      idPunt,
+      idReunio,
+      Number(payload.ordre) || nextOrder,
+      String(payload.titol || '').trim(),
+      String(payload.descripcio || '').trim(),
+      String(payload.origenTemaId || ''),
+      'Pendent',
+      '',
+      payload.requereixActuacio === false ? 'No' : 'Sí',
+      'No fet',
+      String(payload.responsable || ''),
+      String(payload.dataLimit || ''),
+      '',
+      String(payload.idActuacioObra || ''),
+      ''
+    ]);
+    if (payload.origenTemaId) {
+      markTopicStatusById_(payload.origenTemaId, 'Assignat');
+    }
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
+function deleteMeetingPoint(token, idPunt) {
+  requireBoard_(token);
+  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+  if (!pSheet || pSheet.getLastRow() < 2) return { ok: true };
+  const ids = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues();
+  const idx = ids.findIndex(r => String(r[0]) === String(idPunt));
+  if (idx !== -1) {
+    pSheet.deleteRow(idx + 2);
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
+function updatePointDecisionsBatch(token, decisions) {
+  requireBoard_(token);
+  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+  if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Sense punts.');
+  const ids = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
+
+  (decisions || []).forEach(d => {
+    const idx = ids.indexOf(String(d.idPunt));
+    if (idx === -1) return;
+    const row = idx + 2;
+    pSheet.getRange(row, 7, 1, 3).setValues([[
+      String(d.decisio || 'Pendent'),
+      String(d.detallAcord || ''),
+      d.requereixActuacio === false ? 'No' : 'Sí'
+    ]]);
+    if (d.responsable !== undefined) pSheet.getRange(row, 11).setValue(String(d.responsable || ''));
+    if (d.dataLimit !== undefined) pSheet.getRange(row, 12).setValue(String(d.dataLimit || ''));
+  });
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
+function generateConvocatoriaFromMeeting(token, idReunio) {
+  requireBoard_(token);
+  const reunions = getStructuredReunions_();
+  const meeting = reunions.find(r => r.idReunio === String(idReunio));
+  if (!meeting) throw new Error('Reunió no trobada.');
+
+  const docRes = generateConvocatoriaFromMeeting_(meeting, meeting.punts);
+  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+  const newEstat = meeting.estat === 'Esborrany_Convocatoria' ? 'Convocada' : meeting.estat;
+  rSheet.getRange(meeting.rowNumber, 6).setValue(newEstat);
+  rSheet.getRange(meeting.rowNumber, 8, 1, 2).setValues([[docRes.id, docRes.url]]);
+  SpreadsheetApp.flush();
+  return docRes;
+}
+
+function transferConvocatoriaToActa(token, payload) {
+  requireBoard_(token);
+  const idReunio = String(payload.idReunio || '');
+  const reunions = getStructuredReunions_();
+  const meeting = reunions.find(r => r.idReunio === idReunio);
+  if (!meeting) throw new Error('Reunió no trobada.');
+
+  meeting.assistents = String(payload.assistents || meeting.assistents || '');
+  const docRes = generateActaFromMeeting_(meeting, meeting.punts);
+
+  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+  rSheet.getRange(meeting.rowNumber, 6, 1, 2).setValues([['Acta_Esborrany', meeting.assistents]]);
+  rSheet.getRange(meeting.rowNumber, 10, 1, 2).setValues([[docRes.id, docRes.url]]);
+
+  // Opcional: retornar punts ajornats a Temes_Pendents o marcar els resolts
+  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+  meeting.punts.forEach(pt => {
+    if (pt.decisio === 'No aprovat' || pt.decisio === 'Ajornat' || !pt.requereixActuacio) {
+      pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
+    }
+    if (pt.origenTemaId && pt.decisio === 'Aprovat') {
+      markTopicStatusById_(pt.origenTemaId, 'Resolt');
+    } else if (pt.origenTemaId && pt.decisio === 'Ajornat') {
+      markTopicStatusById_(pt.origenTemaId, 'Obert');
+    }
+  });
+
+  SpreadsheetApp.flush();
+  return docRes;
+}
+
+function approveActa(token, idReunio) {
+  requireBoard_(token);
+  const reunions = getStructuredReunions_();
+  const meeting = reunions.find(r => r.idReunio === String(idReunio));
+  if (!meeting) throw new Error('Reunió no trobada.');
+
+  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+  rSheet.getRange(meeting.rowNumber, 6).setValue('Acta_Aprovada');
+
+  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+  meeting.punts.forEach(pt => {
+    if (pt.decisio === 'Aprovat' && pt.requereixActuacio) {
+      if (!pt.estatExecucio || pt.estatExecucio === 'N/A') {
+        pSheet.getRange(pt.rowNumber, 10).setValue('No fet');
+      }
+    } else {
+      pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
+    }
+  });
+
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
+function updatePointExecution(token, payload) {
+  requireBoard_(token);
+  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+  if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Sense punts.');
+  const ids = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues();
+  const idx = ids.findIndex(r => String(r[0]) === String(payload.idPunt));
+  if (idx === -1) throw new Error('Punt no trobat.');
+
+  const row = idx + 2;
+  const estat = String(payload.estatExecucio || 'No fet');
+  pSheet.getRange(row, 10).setValue(estat);
+
+  if (estat === 'Fet') {
+    const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+    pSheet.getRange(row, 13).setValue(today);
+  } else {
+    pSheet.getRange(row, 13).setValue('');
+  }
+
+  if (payload.responsable !== undefined) pSheet.getRange(row, 11).setValue(String(payload.responsable || ''));
+  if (payload.dataLimit !== undefined) pSheet.getRange(row, 12).setValue(String(payload.dataLimit || ''));
+  if (payload.idActuacioObra !== undefined) pSheet.getRange(row, 14).setValue(String(payload.idActuacioObra || ''));
+  if (payload.notesSeguiment !== undefined) pSheet.getRange(row, 15).setValue(String(payload.notesSeguiment || ''));
+
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
+function linkDocumentToEntity(token, payload) {
+  const session = requireBoard_(token);
+  const ss = getMasterSpreadsheet();
+  const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.ACTUACIONS_DOCS, [
+    'ID_Relacio', 'Tipus_Entitat', 'ID_Entitat', 'Tipus_Doc', 'Nom_Doc',
+    'Drive_File_ID', 'URL', 'ID_Moviment_Banc', 'Data_Alta', 'Pujat_Per'
+  ]);
+
+  let driveFileId = String(payload.driveFileId || '').trim();
+  let url = String(payload.url || '').trim();
+  if (!driveFileId && url) {
+    const match = url.match(/[-\w]{25,}/);
+    if (match) driveFileId = match[0];
+  }
+  if (driveFileId && !url) {
+    url = 'https://drive.google.com/file/d/' + driveFileId + '/view';
+  }
+
+  const idRelacio = 'DOC-' + Date.now().toString().slice(-6);
+  const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+  sheet.appendRow([
+    idRelacio,
+    String(payload.tipusEntitat || 'Punt_Reunio'),
+    String(payload.idEntitat || ''),
+    String(payload.tipusDoc || 'Altre'),
+    String(payload.nomDoc || 'Document relacionat').trim(),
+    driveFileId,
+    url,
+    String(payload.idMovimentBanc || ''),
+    today,
+    `${session.pis} (${session.nom})`
+  ]);
+
+  SpreadsheetApp.flush();
+  return { ok: true, idRelacio };
+}
+
+function deleteEntityDocument(token, idRelacio) {
+  requireBoard_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.ACTUACIONS_DOCS);
+  if (!sheet || sheet.getLastRow() < 2) return { ok: true };
+  const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+  const idx = ids.findIndex(r => String(r[0]) === String(idRelacio));
+  if (idx !== -1) {
+    sheet.deleteRow(idx + 2);
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
 }
 
 function savePendingTopic(token, payload) {
