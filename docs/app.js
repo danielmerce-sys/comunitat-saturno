@@ -61,11 +61,16 @@ async function callApi(action, ...args) {
   return data;
 }
 
+function saveDataCache_() {
+  try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
+}
+
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.remove('hidden');
-  setTimeout(() => el.classList.add('hidden'), 3200);
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
 }
 
 function escapeHtml(str) {
@@ -81,11 +86,12 @@ function togglePinVisibility(inputId, btn) {
 }
 
 function openModal(title, htmlBody) {
+  window._lastFocusedEl = document.activeElement;
   document.getElementById('modal-title').textContent = title;
   const body = document.getElementById('modal-body');
   body.innerHTML = htmlBody;
   document.getElementById('modal-backdrop').classList.remove('hidden');
-  const firstField = body.querySelector('input, textarea, select');
+  const firstField = body.querySelector('input, textarea, select, button');
   if (firstField) {
     setTimeout(() => {
       firstField.focus();
@@ -95,12 +101,21 @@ function openModal(title, htmlBody) {
 }
 
 function closeModal() {
-  document.getElementById('modal-backdrop').classList.add('hidden');
+  const backdrop = document.getElementById('modal-backdrop');
+  if (backdrop.classList.contains('hidden')) return;
+  backdrop.classList.add('hidden');
   document.getElementById('modal-body').innerHTML = '';
+  if (window._lastFocusedEl && typeof window._lastFocusedEl.focus === 'function') {
+    window._lastFocusedEl.focus();
+  }
+  window._lastFocusedEl = null;
 }
 
 document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') closeModal();
+});
+document.getElementById('modal-backdrop').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
 });
 
 function switchLoginLang(lang) {
@@ -285,12 +300,13 @@ function renderSidebar() {
 function navigate(id, force) {
   window.STATE.activeNav = id;
   renderSidebar();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
   const main = document.getElementById('main-content');
   if (!force && window.STATE.cache[id]) {
     renderSectionFromCache_(id, window.STATE.cache[id]);
     return;
   }
-  main.innerHTML = `<div class="card">${t('loading')}</div>`;
+  main.innerHTML = `<div class="card"><div style="font-weight:600;">${t('loading')}</div><div class="loading-bar"><div></div></div></div>`;
   if (id === 'dashboard') loadDashboard();
   else if (id === 'myflat') loadMyFlat();
   else if (id === 'treasury') loadTreasury('26');
@@ -339,6 +355,7 @@ async function loadDashboard() {
   try {
     const res = await callApi('getDashboardData', window.STATE.token);
     window.STATE.cache.dashboard = res;
+    saveDataCache_();
     renderDashboard_(res);
   } catch (err) { onGasError(err); }
 }
@@ -394,23 +411,23 @@ function renderDashboard_(res) {
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navDashboard'))}
 
-    ${alerts.length > 0 ? `<div class="card" style="border-color:#fcd34d;background:#fffbeb;"><h3 style="margin-top:0;color:#92400e;">🔔 ${t('alertsTitle')}</h3><ul style="margin:0;padding-left:18px;">${alerts.join('')}</ul></div>` : ''}
+    ${alerts.length > 0 ? `<div class="card" style="border-color:var(--warning);background:var(--warning-bg);"><h3 style="margin-top:0;color:var(--warning);">🔔 ${t('alertsTitle')}</h3><ul style="margin:0;padding-left:18px;">${alerts.join('')}</ul></div>` : ''}
 
     <div class="grid-kpi">
-      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
         <div class="kpi-label">${t('bankBalance')}</div>
         <div class="kpi-val">${res.bank.saldo.toFixed(2)} €</div>
         <div style="font-size:12px;color:var(--muted);">${escapeHtml(res.bank.lastDate)}</div>
       </div>
-      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
         <div class="kpi-label">${t('incomes')} ${curYear || ''}</div>
         <div class="kpi-val" style="color:var(--success);">+${yIn.toFixed(2)} €</div>
       </div>
-      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
         <div class="kpi-label">${t('expenses')} ${curYear || ''}</div>
         <div class="kpi-val" style="color:var(--danger);">-${yOut.toFixed(2)} €</div>
       </div>
-      <div class="card" style="cursor:pointer;" onclick="navigate('treasury')">
+      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
         <div class="kpi-label">${ySup >= 0 ? t('surplus') : t('deficit')} ${curYear || ''}</div>
         <div class="kpi-val" style="color:${ySup >= 0 ? 'var(--success)' : 'var(--danger)'};">${ySup >= 0 ? '+' : ''}${ySup.toFixed(2)} €</div>
       </div>
@@ -455,6 +472,7 @@ async function loadMyFlat() {
   try {
     const res = await callApi('getMyProfile', window.STATE.token);
     window.STATE.cache.myflat = res;
+    saveDataCache_();
     renderMyFlat_(res);
   } catch (err) { onGasError(err); }
 }
@@ -507,6 +525,7 @@ async function loadTreasury(yr) {
   try {
     const res = await callApi('getTreasuryData', window.STATE.token, yr);
     window.STATE.cache.treasury = res;
+    saveDataCache_();
     renderTreasury_(res);
   } catch (err) { onGasError(err); }
 }
@@ -718,13 +737,13 @@ function renderTreasury_(res) {
           const pct = totalOut > 0 ? Math.round((amt / totalOut) * 100) : 0;
           const isOrd = ORDINARY_CATS.has(cat);
           const isSelected = catFilter === cat;
-          return `<div role="button" tabindex="0" onclick="window._trCatFilter=(window._trCatFilter==='${escapeHtml(cat)}'?null:'${escapeHtml(cat)}'); renderTreasury_(window.STATE.cache.treasury);" style="margin-bottom:10px;padding:6px 8px;border-radius:8px;cursor:pointer;border:1px solid ${isSelected ? 'var(--primary)' : 'transparent'};background:${isSelected ? '#eff6ff' : 'transparent'};">
+          return `<div role="button" tabindex="0" onclick="window._trCatFilter=(window._trCatFilter==='${escapeHtml(cat)}'?null:'${escapeHtml(cat)}'); renderTreasury_(window.STATE.cache.treasury);" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" style="margin-bottom:10px;padding:6px 8px;border-radius:8px;cursor:pointer;border:1px solid ${isSelected ? 'var(--primary)' : 'transparent'};background:${isSelected ? 'var(--primary-container)' : 'transparent'};">
             <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;gap:8px;flex-wrap:wrap;">
               <span><strong>${escapeHtml(tVal(cat))}</strong> <span class="badge" style="font-size:10px;padding:1px 6px;">${isOrd ? t('tagOrdinary') : t('tagExtra')}</span></span>
               <span>-${amt.toFixed(2)} € (${pct}%)</span>
             </div>
-            <div style="height:8px;background:#f1f5f9;border-radius:999px;overflow:hidden;">
-              <div style="height:100%;width:${pct}%;background:${isOrd ? '#2563eb' : '#d97706'};border-radius:999px;"></div>
+            <div style="height:8px;background:var(--surface-container);border-radius:999px;overflow:hidden;">
+              <div style="height:100%;width:${pct}%;background:${isOrd ? 'var(--primary)' : 'var(--warning)'};border-radius:999px;"></div>
             </div>
           </div>`;
         }).join('')}
@@ -732,37 +751,75 @@ function renderTreasury_(res) {
     })()}
 
     <div class="card">
-      <h3 style="margin-top:0;">${t('bankMovements')} (${filteredMovs.length})${catFilter ? ` · <span class="badge">${escapeHtml(tVal(catFilter))}</span>` : ''}</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <h3 style="margin:0;">${t('bankMovements')} (<span id="tr-movs-count">${filteredMovs.length}</span>)${catFilter ? ` · <span class="badge">${escapeHtml(tVal(catFilter))}</span>` : ''}</h3>
+        <input type="search" id="tr-search" value="${escapeHtml(window._trSearch || '')}" placeholder="🔍 ${t('searchMovements')}" aria-label="${t('searchMovements')}" oninput="window._trSearch=this.value; updateTreasuryMovsTable_();" style="width:auto;min-width:220px;max-width:100%;margin:0;min-height:36px;">
+      </div>
       <div class="filter-pills">
         <button type="button" class="pill-btn ${window._trFilter === 'ALL' ? 'active' : ''}" onclick="window._trFilter='ALL'; renderTreasury_(window.STATE.cache.treasury);">${t('filterAll')}</button>
         <button type="button" class="pill-btn ${window._trFilter === 'PEND' ? 'active' : ''}" onclick="window._trFilter='PEND'; window._trYear='ALL'; renderTreasury_(window.STATE.cache.treasury);">${t('filterPend')}</button>
         <button type="button" class="pill-btn ${window._trFilter === 'IN' ? 'active' : ''}" onclick="window._trFilter='IN'; renderTreasury_(window.STATE.cache.treasury);">${t('incomes')}</button>
         <button type="button" class="pill-btn ${window._trFilter === 'OUT' ? 'active' : ''}" onclick="window._trFilter='OUT'; renderTreasury_(window.STATE.cache.treasury);">${t('expenses')}</button>
       </div>
-      <div class="table-wrap">
-        <table><thead><tr><th>${t('colDate')}</th><th>${t('colConcept')}</th><th>${t('colAmount')}</th><th>${t('colBalance')}</th><th>${t('colCategory')}</th><th>${t('colRef')}</th><th>${t('colStatus')}</th>${res.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead>
-        <tbody>${filteredMovs.slice(0, 80).map(m => {
-          const isPend = String(m.estat || '').toLowerCase().includes('pendent');
-          const catCell = res.isBoard
-            ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('')}</select>`
-            : escapeHtml(tVal(m.categoria));
-          const actionCell = res.isBoard
-            ? `<td style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm" style="background:#dcfce7;border-color:#86efac;color:#166534;" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar">✓</button>` : ''}<button type="button" class="btn btn-sm" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">✏️</button></td>`
-            : '';
-          return `<tr>
-            <td>${escapeHtml(formatDateShort_(m.data))}</td>
-            <td>${escapeHtml(m.concepte)}</td>
-            <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
-            <td>${m.saldo.toFixed(2)} €</td>
-            <td>${catCell}</td>
-            <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
-            <td><span class="badge ${isPend ? 'badge-warn' : 'badge-ok'}">${escapeHtml(tVal(m.estat))}</span></td>
-            ${actionCell}
-          </tr>`;
-        }).join('')}</tbody></table>
+      <div class="table-wrap" id="tr-movs-wrap">
+        ${buildTreasuryMovsTableHtml_(filteredMovs, res.isBoard, cats)}
       </div>
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('taxesBankDocs')}</h3><ul>${res.taxesFiles.concat(res.bancoFiles).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;
+
+  if (window._trSearch) updateTreasuryMovsTable_();
+}
+
+function buildTreasuryMovsTableHtml_(list, isBoard, cats) {
+  return `<table><thead><tr><th>${t('colDate')}</th><th>${t('colConcept')}</th><th>${t('colAmount')}</th><th>${t('colBalance')}</th><th>${t('colCategory')}</th><th>${t('colRef')}</th><th>${t('colStatus')}</th>${isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead>
+    <tbody>${list.slice(0, 80).map(m => {
+      const isPend = String(m.estat || '').toLowerCase().includes('pendent');
+      const catCell = isBoard
+        ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('')}</select>`
+        : escapeHtml(tVal(m.categoria));
+      const actionCell = isBoard
+        ? `<td style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm" style="background:var(--success-bg);border-color:var(--success);color:var(--success);" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar">✓</button>` : ''}<button type="button" class="btn btn-sm" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">✏️</button></td>`
+        : '';
+      return `<tr>
+        <td>${escapeHtml(formatDateShort_(m.data))}</td>
+        <td>${escapeHtml(m.concepte)}</td>
+        <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td>
+        <td>${m.saldo.toFixed(2)} €</td>
+        <td>${catCell}</td>
+        <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
+        <td><span class="badge ${isPend ? 'badge-warn' : 'badge-ok'}">${escapeHtml(tVal(m.estat))}</span></td>
+        ${actionCell}
+      </tr>`;
+    }).join('')}</tbody></table>`;
+}
+
+function updateTreasuryMovsTable_() {
+  const res = window.STATE.cache.treasury;
+  if (!res) return;
+  const cats = window._treasuryCats || [];
+  const allMovs = res.movements || [];
+  const selYear = window._trYear || 'ALL';
+  const catFilter = window._trCatFilter || null;
+  const q = String(window._trSearch || '').trim().toLowerCase();
+  const filtered = allMovs.filter(m => {
+    if (selYear !== 'ALL') {
+      const p = parseDateDMY_(m.data);
+      if (!p || p.y !== selYear) return false;
+    }
+    if (catFilter && (m.categoria || 'Altres') !== catFilter) return false;
+    if (window._trFilter === 'PEND' && !String(m.estat || '').toLowerCase().includes('pendent')) return false;
+    if (window._trFilter === 'IN' && m.import < 0) return false;
+    if (window._trFilter === 'OUT' && m.import >= 0) return false;
+    if (q) {
+      const hay = `${m.concepte || ''} ${m.referencia || ''} ${m.categoria || ''} ${Number(m.import || 0).toFixed(2)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const wrap = document.getElementById('tr-movs-wrap');
+  const cnt = document.getElementById('tr-movs-count');
+  if (cnt) cnt.textContent = String(filtered.length);
+  if (wrap) wrap.innerHTML = buildTreasuryMovsTableHtml_(filtered, res.isBoard, cats);
 }
 
 async function quickUpdateMovement(idHash, newCat, newStat) {
@@ -944,7 +1001,7 @@ async function submitReviewMovement(idHash) {
 
 function uploadBankCsv() {
   const input = document.getElementById('csv-file-input');
-  if (!input.files || !input.files[0]) return showToast('Selecciona un fitxer .csv');
+  if (!input.files || !input.files[0]) return showToast(t('selectCsvFirst'));
   const reader = new FileReader();
   reader.onload = async function(e) {
     try {
@@ -970,6 +1027,7 @@ async function loadMeetings() {
   try {
     const res = await callApi('getMeetingsData', window.STATE.token);
     window.STATE.cache.meetings = res;
+    saveDataCache_();
     renderMeetings_(res);
   } catch (err) { onGasError(err); }
 }
@@ -987,8 +1045,8 @@ function renderMeetings_(res) {
 function modalNewTopic() {
   openModal(t('proposeTopic'), `
     <form onsubmit="event.preventDefault(); submitNewTopic();">
-      <label for="m-tp-titol">Títol</label><input id="m-tp-titol" required>
-      <label for="m-tp-detall">Detall</label><textarea id="m-tp-detall" rows="3"></textarea>
+      <label for="m-tp-titol">${t('colTitle')}</label><input id="m-tp-titol" required>
+      <label for="m-tp-detall">${t('detailLabel')}</label><textarea id="m-tp-detall" rows="3"></textarea>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
         <button type="submit" class="btn btn-primary">${t('save')}</button>
@@ -1012,10 +1070,10 @@ function modalNewConvocatoria() {
   const today = new Date().toISOString().slice(0, 10);
   openModal(t('newConvocatoria'), `
     <form onsubmit="event.preventDefault(); submitNewConvocatoria();">
-      <label for="m-cv-data">Data</label><input id="m-cv-data" type="date" value="${today}" required>
-      <label for="m-cv-tipus">Tipus</label><select id="m-cv-tipus"><option value="Ordinària">Ordinària</option><option value="Extraordinària">Extraordinària</option></select>
-      <label for="m-cv-hora">Hora</label><input id="m-cv-hora" value="19:00h">
-      <label for="m-cv-ordre">Ordre del dia (un punt per línia)</label><textarea id="m-cv-ordre" rows="4">Lectura acta anterior\nEstat de comptes\nPrecs i preguntes</textarea>
+      <label for="m-cv-data">${t('dateLabel')}</label><input id="m-cv-data" type="date" value="${today}" required>
+      <label for="m-cv-tipus">${t('typeLabel')}</label><select id="m-cv-tipus"><option value="Ordinària">Ordinària</option><option value="Extraordinària">Extraordinària</option></select>
+      <label for="m-cv-hora">${t('hourLabel')}</label><input id="m-cv-hora" value="19:00h">
+      <label for="m-cv-ordre">${t('agendaLabel')}</label><textarea id="m-cv-ordre" rows="4">Lectura acta anterior\nEstat de comptes\nPrecs i preguntes</textarea>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
         <button type="submit" class="btn btn-primary">${t('save')}</button>
@@ -1033,7 +1091,7 @@ async function submitNewConvocatoria() {
   closeModal();
   try {
     const res = await callApi('createConvocatoriaDoc', window.STATE.token, payload);
-    showToast('Convocatòria creada');
+    showToast(t('convCreated'));
     window.open(res.url, '_blank');
     navigate('meetings', true);
   } catch (err) { onGasError(err); }
@@ -1043,9 +1101,9 @@ function modalNewActa() {
   const today = new Date().toISOString().slice(0, 10);
   openModal(t('newActa'), `
     <form onsubmit="event.preventDefault(); submitNewActa();">
-      <label for="m-ac-data">Data</label><input id="m-ac-data" type="date" value="${today}" required>
-      <label for="m-ac-ass">Assistents</label><input id="m-ac-ass" placeholder="Pisos assistents...">
-      <label for="m-ac-cont">Acords i desenvolupament</label><textarea id="m-ac-cont" rows="5" required></textarea>
+      <label for="m-ac-data">${t('dateLabel')}</label><input id="m-ac-data" type="date" value="${today}" required>
+      <label for="m-ac-ass">${t('attendeesLabel')}</label><input id="m-ac-ass" placeholder="Pisos...">
+      <label for="m-ac-cont">${t('agreementsLabel')}</label><textarea id="m-ac-cont" rows="5" required></textarea>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
         <button type="submit" class="btn btn-primary">${t('save')}</button>
@@ -1062,7 +1120,7 @@ async function submitNewActa() {
   closeModal();
   try {
     const res = await callApi('createActaDoc', window.STATE.token, payload);
-    showToast('Acta creada');
+    showToast(t('actaCreated'));
     window.open(res.url, '_blank');
     navigate('meetings', true);
   } catch (err) { onGasError(err); }
@@ -1072,6 +1130,7 @@ async function loadWorks() {
   try {
     const res = await callApi('getWorksData', window.STATE.token);
     window.STATE.cache.works = res;
+    saveDataCache_();
     renderWorks_(res);
   } catch (err) { onGasError(err); }
 }
@@ -1119,6 +1178,7 @@ async function loadServices() {
   try {
     const res = await callApi('getServicesData', window.STATE.token);
     window.STATE.cache.services = res;
+    saveDataCache_();
     renderServices_(res);
   } catch (err) { onGasError(err); }
 }
@@ -1180,7 +1240,7 @@ function renderServices_(res) {
             </span>
           </summary>
           <div class="md-accordion-body">
-            <div class="table-wrap"><table><tbody>
+            <div class="table-wrap"><table class="kv-table"><tbody>
               <tr><td style="font-weight:600;width:34%;">${t('colCompany')}</td><td>${p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>'}</td></tr>
               <tr><td style="font-weight:600;">${t('phone')}</td><td>${p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>'}</td></tr>
               <tr><td style="font-weight:600;">${t('colNotes')}</td><td style="color:var(--muted);">${p.notes ? escapeHtml(p.notes) : '—'}</td></tr>
@@ -1201,7 +1261,7 @@ function renderServices_(res) {
           </span>
         </summary>
         <div class="md-accordion-body">
-          <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
+          <div class="table-wrap"><table class="kv-table"><tbody>${renderConfigList('Neteja')}</tbody></table></div>
         </div>
       </details>`
   });
@@ -1218,7 +1278,7 @@ function renderServices_(res) {
           </span>
         </summary>
         <div class="md-accordion-body">
-          <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
+          <div class="table-wrap"><table class="kv-table"><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
           <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
           <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
         </div>

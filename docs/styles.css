@@ -63,6 +63,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .hidden { display: none !important; }
+a { color: var(--primary); }
+a:hover { text-decoration: underline; }
 
 /* Focus accessible */
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
@@ -382,6 +384,9 @@ th {
 .md-accordion.drag-over-bottom {
   box-shadow: 0 7px 0 0 var(--bg), 0 11px 0 0 var(--primary), var(--shadow-1);
 }
+table.kv-table { min-width: 0; }
+input[type="file"] { max-width: 100%; }
+#user-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 768px) {
   .layout { flex-direction: column; }
@@ -392,4 +397,5 @@ th {
   .nav-btn { width: auto; white-space: nowrap; margin-bottom: 0; padding: 8px 14px; }
   .main { padding: 14px; }
   input, select, textarea { font-size: 16px; }
+  .toast { left: 16px; right: 16px; text-align: center; }
 }
