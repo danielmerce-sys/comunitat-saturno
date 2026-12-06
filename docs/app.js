@@ -1254,6 +1254,12 @@ function initServicesDragDrop_() {
   const list = document.getElementById('services-list');
   if (!list) return;
   let dragEl = null;
+  let touchTarget = null;
+  let touchAfter = false;
+
+  const clearIndicators = () => {
+    list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
+  };
 
   const persistOrder = () => {
     const order = Array.from(list.querySelectorAll('.md-accordion')).map(el => el.getAttribute('data-srv-key')).filter(Boolean);
@@ -1272,20 +1278,23 @@ function initServicesDragDrop_() {
     });
     item.addEventListener('dragend', () => {
       item.classList.remove('dragging');
-      list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over'));
+      clearIndicators();
       dragEl = null;
     });
     item.addEventListener('dragover', e => {
       e.preventDefault();
       if (!dragEl || dragEl === item) return;
-      item.classList.add('drag-over');
+      clearIndicators();
+      const rect = item.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      item.classList.add(after ? 'drag-over-bottom' : 'drag-over-top');
     });
     item.addEventListener('dragleave', () => {
-      item.classList.remove('drag-over');
+      item.classList.remove('drag-over-top', 'drag-over-bottom');
     });
     item.addEventListener('drop', e => {
       e.preventDefault();
-      item.classList.remove('drag-over');
+      clearIndicators();
       if (!dragEl || dragEl === item) return;
       const rect = item.getBoundingClientRect();
       const after = (e.clientY - rect.top) > rect.height / 2;
@@ -1297,6 +1306,7 @@ function initServicesDragDrop_() {
     if (handle) {
       handle.addEventListener('touchstart', () => {
         dragEl = item;
+        touchTarget = null;
         item.classList.add('dragging');
       }, { passive: true });
       handle.addEventListener('touchmove', e => {
@@ -1305,20 +1315,27 @@ function initServicesDragDrop_() {
         const t = e.touches[0];
         const over = document.elementFromPoint(t.clientX, t.clientY);
         const target = over && over.closest ? over.closest('#services-list .md-accordion') : null;
-        list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over'));
+        clearIndicators();
         if (target && target !== dragEl) {
-          target.classList.add('drag-over');
           const rect = target.getBoundingClientRect();
           const after = (t.clientY - rect.top) > rect.height / 2;
-          list.insertBefore(dragEl, after ? target.nextSibling : target);
+          target.classList.add(after ? 'drag-over-bottom' : 'drag-over-top');
+          touchTarget = target;
+          touchAfter = after;
+        } else {
+          touchTarget = null;
         }
       }, { passive: false });
       handle.addEventListener('touchend', () => {
         if (!dragEl) return;
+        if (touchTarget && touchTarget !== dragEl) {
+          list.insertBefore(dragEl, touchAfter ? touchTarget.nextSibling : touchTarget);
+          persistOrder();
+        }
         dragEl.classList.remove('dragging');
-        list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over'));
+        clearIndicators();
         dragEl = null;
-        persistOrder();
+        touchTarget = null;
       });
     }
   });
