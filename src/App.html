@@ -352,7 +352,7 @@ function renderTreasury_(res) {
       <h3 style="margin-top:0;">Moviments bancaris (${res.movements.length})</h3>
       <div class="table-wrap">
         <table><thead><tr><th>Data</th><th>Concepte</th><th>Import</th><th>Saldo</th><th>Categoria</th><th>Estat</th></tr></thead>
-        <tbody>${res.movements.slice(0, 60).map(m => `<tr><td>${escapeHtml(m.data)}</td><td>${escapeHtml(m.concepte)}</td><td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td><td>${m.saldo.toFixed(2)} €</td><td>${escapeHtml(m.categoria)}</td><td><span class="badge ${m.estat.includes('Pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td></tr>`).join('')}</tbody></table>
+        <tbody>${res.movements.slice(0, 60).map(m => `<tr><td>${escapeHtml(m.data)}</td><td>${escapeHtml(m.concepte)}</td><td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${m.import.toFixed(2)} €</td><td>${m.saldo.toFixed(2)} €</td><td>${escapeHtml(m.categoria)}</td><td><span class="badge ${String(m.estat || '').toLowerCase().includes('pendent') ? 'badge-warn' : 'badge-ok'}">${escapeHtml(m.estat)}</span></td></tr>`).join('')}</tbody></table>
       </div>
     </div>
     <div class="card"><h3 style="margin-top:0;">Taxes i Documents Bancaris</h3><ul>${res.taxesFiles.concat(res.bancoFiles).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul></div>`;

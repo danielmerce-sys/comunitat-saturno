@@ -379,7 +379,7 @@ function renderDashboard_(res) {
   if (s.isBoard) {
     const isEs = window.STATE.lang === 'es';
     if (res.bank.pendingReview > 0) {
-      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); window._trFilter='PEND'; navigate('treasury');">${isEs ? `⚠️ Tienes <strong>${res.bank.pendingReview}</strong> movimientos bancarios pendientes de revisar` : `⚠️ Tens <strong>${res.bank.pendingReview}</strong> moviments bancaris pendents de revisar`}</a></li>`);
+      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); window._trTab='MOVS'; window._trYear='ALL'; window._trCatFilter=null; window._trFilter='PEND'; navigate('treasury');">${isEs ? `⚠️ Tienes <strong>${res.bank.pendingReview}</strong> movimientos bancarios pendientes de revisar` : `⚠️ Tens <strong>${res.bank.pendingReview}</strong> moviments bancaris pendents de revisar`}</a></li>`);
     }
     const insRen = (sv.configItems || []).find(c => c.clau === 'Data_Renovacio');
     if (insRen && !insRen.valor) {
@@ -594,7 +594,7 @@ function renderTreasury_(res) {
   const catFilter = window._trCatFilter || null;
   const filteredMovs = yearMovs.filter(m => {
     if (catFilter && (m.categoria || 'Altres') !== catFilter) return false;
-    if (window._trFilter === 'PEND') return m.estat.includes('Pendent');
+    if (window._trFilter === 'PEND') return String(m.estat || '').toLowerCase().includes('pendent');
     if (window._trFilter === 'IN') return m.import >= 0;
     if (window._trFilter === 'OUT') return m.import < 0;
     return true;
@@ -735,14 +735,14 @@ function renderTreasury_(res) {
       <h3 style="margin-top:0;">${t('bankMovements')} (${filteredMovs.length})${catFilter ? ` · <span class="badge">${escapeHtml(tVal(catFilter))}</span>` : ''}</h3>
       <div class="filter-pills">
         <button type="button" class="pill-btn ${window._trFilter === 'ALL' ? 'active' : ''}" onclick="window._trFilter='ALL'; renderTreasury_(window.STATE.cache.treasury);">${t('filterAll')}</button>
-        <button type="button" class="pill-btn ${window._trFilter === 'PEND' ? 'active' : ''}" onclick="window._trFilter='PEND'; renderTreasury_(window.STATE.cache.treasury);">${t('filterPend')}</button>
+        <button type="button" class="pill-btn ${window._trFilter === 'PEND' ? 'active' : ''}" onclick="window._trFilter='PEND'; window._trYear='ALL'; renderTreasury_(window.STATE.cache.treasury);">${t('filterPend')}</button>
         <button type="button" class="pill-btn ${window._trFilter === 'IN' ? 'active' : ''}" onclick="window._trFilter='IN'; renderTreasury_(window.STATE.cache.treasury);">${t('incomes')}</button>
         <button type="button" class="pill-btn ${window._trFilter === 'OUT' ? 'active' : ''}" onclick="window._trFilter='OUT'; renderTreasury_(window.STATE.cache.treasury);">${t('expenses')}</button>
       </div>
       <div class="table-wrap">
         <table><thead><tr><th>${t('colDate')}</th><th>${t('colConcept')}</th><th>${t('colAmount')}</th><th>${t('colBalance')}</th><th>${t('colCategory')}</th><th>${t('colRef')}</th><th>${t('colStatus')}</th>${res.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead>
         <tbody>${filteredMovs.slice(0, 80).map(m => {
-          const isPend = m.estat.includes('Pendent');
+          const isPend = String(m.estat || '').toLowerCase().includes('pendent');
           const catCell = res.isBoard
             ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('')}</select>`
             : escapeHtml(tVal(m.categoria));

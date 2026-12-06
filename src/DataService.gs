@@ -78,7 +78,7 @@ function getLatestBankBalance_() {
     const lastRow = sheet.getLastRow();
     const vals = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
     const last = vals[vals.length - 1];
-    const pendingCount = vals.filter(r => String(r[7] || '').toLowerCase().includes('pendent')).length;
+    const pendingCount = vals.filter(r => r[0] && String(r[7] || '').toLowerCase().includes('pendent')).length;
     return {
       saldo: Number(last[4]) || 0,
       lastDate: String(last[1] || ''),
