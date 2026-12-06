@@ -1189,22 +1189,32 @@ function renderServices_(res) {
     ${toolbarHtml_(t('navServices'))}
     ${res.isBoard ? `<div style="display:flex;justify-content:flex-end;margin-bottom:14px;"><button type="button" class="btn btn-sm btn-primary" onclick="modalEditProvider(null)">+ ${t('newProvider')}</button></div>` : ''}
     ${providerCardsHtml}
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-        <h3 style="margin:0;">🧹 ${t('cleaningTitle')}</h3>
-        ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="modalEditService(null, 'Neteja')">+ ${t('addField')}</button>` : ''}
+    <details class="card md-accordion">
+      <summary class="md-accordion-summary">
+        <span class="md-accordion-title">🧹 ${t('cleaningTitle')}</span>
+        <span class="md-accordion-right">
+          ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Neteja')">+ ${t('addField')}</button>` : ''}
+          <span class="md-accordion-chevron" aria-hidden="true">▼</span>
+        </span>
+      </summary>
+      <div class="md-accordion-body">
+        <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
       </div>
-      <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
-    </div>
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-        <h3 style="margin:0;">🛡️ ${t('insuranceTitle')}</h3>
-        ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="modalEditService(null, 'Assegurança')">+ ${t('addField')}</button>` : ''}
+    </details>
+    <details class="card md-accordion">
+      <summary class="md-accordion-summary">
+        <span class="md-accordion-title">🛡️ ${t('insuranceTitle')}</span>
+        <span class="md-accordion-right">
+          ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Assegurança')">+ ${t('addField')}</button>` : ''}
+          <span class="md-accordion-chevron" aria-hidden="true">▼</span>
+        </span>
+      </summary>
+      <div class="md-accordion-body">
+        <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
+        <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
+        <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
       </div>
-      <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
-      <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
-      <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
-    </div>`;
+    </details>`;
 
   if (res.isBoard && (res.proveidors || []).some(p => !p.rowNumber) && !window._srvRefreshed) {
     window._srvRefreshed = true;
