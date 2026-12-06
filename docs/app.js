@@ -1151,15 +1151,39 @@ function renderServices_(res) {
       </tr>
     `).join('');
 
+  const isNetOrAsseg = (s) => /^(neteja|limpieza|asseguran[cç]a|seguro)\b/i.test(String(s || '').trim());
+  const provIcon = (s) => {
+    const v = String(s || '').toLowerCase();
+    if (v.includes('llum') || v.includes('electr')) return '⚡';
+    if (v.includes('aigua') || v.includes('agua') || v.includes('fontan')) return '💧';
+    if (v.includes('ascens')) return '🛗';
+    if (v.includes('extint') || v.includes('incendi')) return '🧯';
+    if (v.includes('antena') || v.includes('porter') || v.includes('telecom')) return '📡';
+    if (v.includes('jard')) return '🌿';
+    return '🔧';
+  };
+
+  const providerCardsHtml = (res.proveidors || [])
+    .map((p, idx) => ({ p, idx }))
+    .filter(({ p }) => !isNetOrAsseg(p.servei))
+    .map(({ p, idx }) => `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 style="margin:0;">${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</h3>
+          ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="modalEditProvider(${idx})">✏️</button>` : ''}
+        </div>
+        <div class="table-wrap"><table><tbody>
+          <tr><td style="font-weight:600;width:34%;">${t('colCompany')}</td><td>${p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>'}</td></tr>
+          <tr><td style="font-weight:600;">${t('phone')}</td><td>${p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>'}</td></tr>
+          <tr><td style="font-weight:600;">${t('colNotes')}</td><td style="color:var(--muted);">${p.notes ? escapeHtml(p.notes) : '—'}</td></tr>
+        </tbody></table></div>
+      </div>
+    `).join('');
+
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navServices'))}
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-        <h3 style="margin:0;">${t('providers')}</h3>
-        ${res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalEditProvider(null)">+ ${t('newProvider')}</button>` : ''}
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>${t('colService')}</th><th>${t('colCompany')}</th><th>${t('phone')}</th><th>${t('colNotes')}</th>${res.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead><tbody>${res.proveidors.map((p, idx) => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td>${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditProvider(${idx})">✏️</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
-    </div>
+    ${res.isBoard ? `<div style="display:flex;justify-content:flex-end;margin-bottom:14px;"><button type="button" class="btn btn-sm btn-primary" onclick="modalEditProvider(null)">+ ${t('newProvider')}</button></div>` : ''}
+    ${providerCardsHtml}
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         <h3 style="margin:0;">🧹 ${t('cleaningTitle')}</h3>

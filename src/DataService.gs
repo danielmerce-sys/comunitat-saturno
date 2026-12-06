@@ -434,6 +434,30 @@ function saveWorkItem(token, payload) {
 
 // ---------- MÒDUL 6: SERVEIS ----------
 
+function detectProviderLayout_(allVals) {
+  let startIdx = 1;
+  let serveiCol = 1;
+  let nomCol = 2;
+  let telCol = 3;
+  let notesCol = 4;
+  for (let i = 0; i < Math.min(allVals.length, 6); i++) {
+    const cells = allVals[i].map(c => String(c || '').trim().toLowerCase());
+    const sIdx = cells.findIndex(c => c.includes('servicio') || c.includes('servei'));
+    if (sIdx !== -1) {
+      startIdx = i + 1;
+      serveiCol = sIdx;
+      const nIdx = cells.findIndex((c, idx) => idx !== sIdx && (c.includes('empresa') || c.includes('nom') || c.includes('prove')));
+      const tIdx = cells.findIndex((c, idx) => idx !== sIdx && (c.includes('tel') || c.includes('mòbil') || c.includes('movil') || c.includes('contact')));
+      const oIdx = cells.findIndex((c, idx) => idx !== sIdx && (c.includes('not') || c.includes('obs') || c.includes('coment') || c.includes('desc')));
+      nomCol = nIdx !== -1 ? nIdx : sIdx + 1;
+      telCol = tIdx !== -1 ? tIdx : sIdx + 2;
+      notesCol = oIdx !== -1 ? oIdx : sIdx + 3;
+      break;
+    }
+  }
+  return { startIdx, serveiCol, nomCol, telCol, notesCol };
+}
+
 function getServicesData(token) {
   const session = getSession_(token);
 
@@ -442,26 +466,17 @@ function getServicesData(token) {
   let proveidors = [];
   if (provSheet && provSheet.getLastRow() >= 2) {
     const provLastRow = Math.min(provSheet.getLastRow(), 60);
-    const allVals = provSheet.getRange(1, 1, provLastRow, 6).getValues();
-    let startIdx = 1;
-    let colOffset = 1;
-    for (let i = 0; i < Math.min(allVals.length, 6); i++) {
-      const cells = allVals[i].map(c => String(c || '').trim().toLowerCase());
-      const foundCol = cells.findIndex(c => c.includes('servicio') || c.includes('servei'));
-      if (foundCol !== -1) {
-        startIdx = i + 1;
-        colOffset = foundCol;
-        break;
-      }
-    }
+    const provLastCol = Math.max(6, Math.min(provSheet.getLastColumn(), 10));
+    const allVals = provSheet.getRange(1, 1, provLastRow, provLastCol).getValues();
+    const layout = detectProviderLayout_(allVals);
     proveidors = allVals
-      .slice(startIdx)
+      .slice(layout.startIdx)
       .map((r, idx) => ({
-        rowNumber: startIdx + idx + 1,
-        servei: String(r[colOffset] || ''),
-        nom: String(r[colOffset + 1] || ''),
-        telefon: String(r[colOffset + 2] || ''),
-        notes: String(r[colOffset + 3] || '')
+        rowNumber: layout.startIdx + idx + 1,
+        servei: String(r[layout.serveiCol] || '').trim(),
+        nom: String(r[layout.nomCol] || '').trim(),
+        telefon: String(r[layout.telCol] || '').trim(),
+        notes: String(r[layout.notesCol] || '').trim()
       }))
       .filter(p => p.servei || p.nom);
   }
@@ -515,30 +530,28 @@ function saveProviderRow(token, data) {
     return { ok: true };
   }
 
-  // Detectar columna inicial de 'Servei' / 'Servicio'
-  let startCol = 2;
-  const scanRows = Math.min(sheet.getLastRow(), 6);
-  if (scanRows >= 1) {
-    const hdrVals = sheet.getRange(1, 1, scanRows, 6).getValues();
-    for (let i = 0; i < hdrVals.length; i++) {
-      const found = hdrVals[i].map(c => String(c || '').trim().toLowerCase()).findIndex(c => c.includes('servicio') || c.includes('servei'));
-      if (found !== -1) {
-        startCol = found + 1;
-        break;
-      }
-    }
-  }
+  const scanRows = Math.min(Math.max(sheet.getLastRow(), 1), 6);
+  const scanCols = Math.max(6, Math.min(sheet.getLastColumn(), 10));
+  const hdrVals = sheet.getRange(1, 1, scanRows, scanCols).getValues();
+  const layout = detectProviderLayout_(hdrVals);
 
-  const rowVals = [
-    String((data && data.servei) || '').trim(),
-    String((data && data.nom) || '').trim(),
-    String((data && data.telefon) || '').trim(),
-    String((data && data.notes) || '').trim()
-  ];
+  const servei = String((data && data.servei) || '').trim();
+  const nom = String((data && data.nom) || '').trim();
+  const telefon = String((data && data.telefon) || '').trim();
+  const notes = String((data && data.notes) || '').trim();
+
   if (rn >= 2) {
-    sheet.getRange(rn, startCol, 1, 4).setValues([rowVals]);
+    sheet.getRange(rn, layout.serveiCol + 1).setValue(servei);
+    sheet.getRange(rn, layout.nomCol + 1).setValue(nom);
+    sheet.getRange(rn, layout.telCol + 1).setValue(telefon);
+    sheet.getRange(rn, layout.notesCol + 1).setValue(notes);
   } else {
-    const newRow = new Array(startCol - 1).fill('').concat(rowVals);
+    const maxCol = Math.max(layout.serveiCol, layout.nomCol, layout.telCol, layout.notesCol) + 1;
+    const newRow = new Array(maxCol).fill('');
+    newRow[layout.serveiCol] = servei;
+    newRow[layout.nomCol] = nom;
+    newRow[layout.telCol] = telefon;
+    newRow[layout.notesCol] = notes;
     sheet.appendRow(newRow);
   }
   return { ok: true };
