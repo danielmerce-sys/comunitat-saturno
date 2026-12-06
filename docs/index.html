@@ -12,16 +12,19 @@
     <section class="login-card" aria-labelledby="lbl-login-title">
       <div class="login-header">
         <span class="brand-pill">🏢 Comunitat Saturno</span>
-        <div class="lang-switch" role="group" aria-label="Idioma">
-          <button type="button" id="login-lang-ca" onclick="switchLoginLang('ca')" class="active" aria-pressed="true">CA</button>
-          <button type="button" id="login-lang-es" onclick="switchLoginLang('es')" aria-pressed="false">ES</button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <div class="lang-switch" role="group" aria-label="Idioma">
+            <button type="button" id="login-lang-ca" onclick="switchLoginLang('ca')" class="active" aria-pressed="true">CA</button>
+            <button type="button" id="login-lang-es" onclick="switchLoginLang('es')" aria-pressed="false">ES</button>
+          </div>
+          <button type="button" class="btn btn-sm" id="login-btn-theme" onclick="toggleTheme()" aria-label="Canviar tema" title="Mode fosc / clar">🌙</button>
         </div>
       </div>
 
       <h1 id="lbl-login-title">Accés al Portal de Veïns</h1>
       <p class="sub" id="lbl-login-sub">Introdueix el teu correu registrat i el teu PIN personal.</p>
 
-      <div id="api-setup-box" class="hidden" style="background:#eff6ff;border:1px solid #bfdbfe;padding:12px;border-radius:8px;margin-bottom:14px;">
+      <div id="api-setup-box" class="hidden" style="background:var(--primary-container);color:var(--on-primary-container);border:1px solid var(--border);padding:12px;border-radius:12px;margin-bottom:14px;">
         <label for="setup-api-url">URL de la Web App d'Apps Script (només el primer cop)</label>
         <input type="url" id="setup-api-url" placeholder="https://script.google.com/macros/s/.../exec" style="margin-bottom:8px;">
         <button type="button" class="btn btn-sm btn-primary" onclick="saveApiUrl()">Desar URL</button>
@@ -62,6 +65,7 @@
           <button type="button" id="app-lang-ca" onclick="switchAppLang('ca')">CA</button>
           <button type="button" id="app-lang-es" onclick="switchAppLang('es')">ES</button>
         </div>
+        <button type="button" class="btn btn-sm" id="btn-theme" onclick="toggleTheme()" aria-label="Canviar tema" title="Mode fosc / clar">🌙</button>
         <button type="button" class="btn btn-sm" id="btn-logout" onclick="doLogout()">Sortir</button>
       </div>
     </header>

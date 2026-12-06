@@ -3,6 +3,34 @@ const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzeTQCupLzaogre
 
 window.STATE = { token: null, session: null, lang: 'ca', activeNav: 'dashboard', cache: {} };
 
+function applyTheme(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  ['btn-theme', 'login-btn-theme'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.textContent = isDark ? '☀️' : '🌙';
+      btn.setAttribute('aria-pressed', String(isDark));
+    }
+  });
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const next = current === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem('cs_theme', next); } catch (e) {}
+}
+
+(function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem('cs_theme'); } catch (e) {}
+  if (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    saved = 'dark';
+  }
+  applyTheme(saved || 'light');
+})();
+
 function getApiUrl() {
   return DEFAULT_API_URL || localStorage.getItem('cs_api_url') || '';
 }
