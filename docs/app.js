@@ -1167,17 +1167,22 @@ function renderServices_(res) {
     .map((p, idx) => ({ p, idx }))
     .filter(({ p }) => !isNetOrAsseg(p.servei))
     .map(({ p, idx }) => `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <h3 style="margin:0;">${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</h3>
-          ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="modalEditProvider(${idx})">✏️</button>` : ''}
+      <details class="card md-accordion">
+        <summary class="md-accordion-summary">
+          <span class="md-accordion-title">${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</span>
+          <span class="md-accordion-right">
+            ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditProvider(${idx})">✏️</button>` : ''}
+            <span class="md-accordion-chevron" aria-hidden="true">▼</span>
+          </span>
+        </summary>
+        <div class="md-accordion-body">
+          <div class="table-wrap"><table><tbody>
+            <tr><td style="font-weight:600;width:34%;">${t('colCompany')}</td><td>${p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>'}</td></tr>
+            <tr><td style="font-weight:600;">${t('phone')}</td><td>${p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>'}</td></tr>
+            <tr><td style="font-weight:600;">${t('colNotes')}</td><td style="color:var(--muted);">${p.notes ? escapeHtml(p.notes) : '—'}</td></tr>
+          </tbody></table></div>
         </div>
-        <div class="table-wrap"><table><tbody>
-          <tr><td style="font-weight:600;width:34%;">${t('colCompany')}</td><td>${p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>'}</td></tr>
-          <tr><td style="font-weight:600;">${t('phone')}</td><td>${p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>'}</td></tr>
-          <tr><td style="font-weight:600;">${t('colNotes')}</td><td style="color:var(--muted);">${p.notes ? escapeHtml(p.notes) : '—'}</td></tr>
-        </tbody></table></div>
-      </div>
+      </details>
     `).join('');
 
   document.getElementById('main-content').innerHTML = `

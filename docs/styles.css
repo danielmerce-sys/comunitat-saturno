@@ -345,6 +345,27 @@ th {
   font-weight: 600;
 }
 
+/* Accordion (Material 3) */
+.md-accordion { padding: 0; overflow: hidden; }
+.md-accordion-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 16px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  user-select: none;
+  transition: background-color 0.15s ease;
+}
+.md-accordion-summary::-webkit-details-marker { display: none; }
+.md-accordion-summary:hover { background: var(--surface-low); }
+.md-accordion-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+.md-accordion-right { display: flex; align-items: center; gap: 8px; }
+.md-accordion-chevron { color: var(--muted); font-size: 12px; transition: transform 0.2s ease; display: inline-block; }
+.md-accordion[open] .md-accordion-chevron { transform: rotate(180deg); }
+.md-accordion-body { padding: 0 20px 16px; border-top: 1px solid var(--border); }
+
 @media (max-width: 768px) {
   .layout { flex-direction: column; }
   .sidebar {
