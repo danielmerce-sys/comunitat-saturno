@@ -51,6 +51,7 @@ function doPost(e) {
     getServicesData: getServicesData,
     updateServiceConfigRow: updateServiceConfigRow,
     saveProviderRow: saveProviderRow,
+    saveServicesOrder: saveServicesOrder,
     getAdminData: getAdminData,
     saveAdminOwner: saveAdminOwner
   };

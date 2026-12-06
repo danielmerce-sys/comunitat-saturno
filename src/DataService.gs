@@ -496,8 +496,20 @@ function getServicesData(token) {
   }
 
   const assegurancaFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.ASSEGURANCA, 1);
+  let order = [];
+  try {
+    const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
+    if (rawOrder) order = JSON.parse(rawOrder);
+  } catch (e) {}
 
-  return { ok: true, isBoard: session.isBoard, proveidors, configItems, assegurancaFiles };
+  return { ok: true, isBoard: session.isBoard, proveidors, configItems, assegurancaFiles, order };
+}
+
+function saveServicesOrder(token, order) {
+  requireBoard_(token);
+  const clean = Array.isArray(order) ? order.map(x => String(x || '')).filter(Boolean) : [];
+  PropertiesService.getScriptProperties().setProperty('SERVEIS_ORDER', JSON.stringify(clean));
+  return { ok: true };
 }
 
 function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, deleteRow) {

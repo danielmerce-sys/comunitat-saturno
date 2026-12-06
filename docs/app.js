@@ -1163,63 +1163,165 @@ function renderServices_(res) {
     return '🔧';
   };
 
-  const providerCardsHtml = (res.proveidors || [])
+  const dragHandle = res.isBoard ? `<span class="md-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
+
+  const serviceCards = (res.proveidors || [])
     .map((p, idx) => ({ p, idx }))
     .filter(({ p }) => !isNetOrAsseg(p.servei))
-    .map(({ p, idx }) => `
-      <details class="card md-accordion">
+    .map(({ p, idx }) => ({
+      key: 'prov:' + String(p.servei || idx).toLowerCase(),
+      html: `
+        <details class="card md-accordion" data-srv-key="${escapeHtml('prov:' + String(p.servei || idx).toLowerCase())}" ${res.isBoard ? 'draggable="true"' : ''}>
+          <summary class="md-accordion-summary">
+            <span class="md-accordion-title">${dragHandle}${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</span>
+            <span class="md-accordion-right">
+              ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditProvider(${idx})">✏️</button>` : ''}
+              <span class="md-accordion-chevron" aria-hidden="true">▼</span>
+            </span>
+          </summary>
+          <div class="md-accordion-body">
+            <div class="table-wrap"><table><tbody>
+              <tr><td style="font-weight:600;width:34%;">${t('colCompany')}</td><td>${p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>'}</td></tr>
+              <tr><td style="font-weight:600;">${t('phone')}</td><td>${p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>'}</td></tr>
+              <tr><td style="font-weight:600;">${t('colNotes')}</td><td style="color:var(--muted);">${p.notes ? escapeHtml(p.notes) : '—'}</td></tr>
+            </tbody></table></div>
+          </div>
+        </details>`
+    }));
+
+  serviceCards.push({
+    key: 'sec:Neteja',
+    html: `
+      <details class="card md-accordion" data-srv-key="sec:Neteja" ${res.isBoard ? 'draggable="true"' : ''}>
         <summary class="md-accordion-summary">
-          <span class="md-accordion-title">${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</span>
+          <span class="md-accordion-title">${dragHandle}🧹 ${t('cleaningTitle')}</span>
           <span class="md-accordion-right">
-            ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditProvider(${idx})">✏️</button>` : ''}
+            ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Neteja')">+ ${t('addField')}</button>` : ''}
             <span class="md-accordion-chevron" aria-hidden="true">▼</span>
           </span>
         </summary>
         <div class="md-accordion-body">
-          <div class="table-wrap"><table><tbody>
-            <tr><td style="font-weight:600;width:34%;">${t('colCompany')}</td><td>${p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>'}</td></tr>
-            <tr><td style="font-weight:600;">${t('phone')}</td><td>${p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>'}</td></tr>
-            <tr><td style="font-weight:600;">${t('colNotes')}</td><td style="color:var(--muted);">${p.notes ? escapeHtml(p.notes) : '—'}</td></tr>
-          </tbody></table></div>
+          <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
         </div>
-      </details>
-    `).join('');
+      </details>`
+  });
+
+  serviceCards.push({
+    key: 'sec:Assegurança',
+    html: `
+      <details class="card md-accordion" data-srv-key="sec:Assegurança" ${res.isBoard ? 'draggable="true"' : ''}>
+        <summary class="md-accordion-summary">
+          <span class="md-accordion-title">${dragHandle}🛡️ ${t('insuranceTitle')}</span>
+          <span class="md-accordion-right">
+            ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Assegurança')">+ ${t('addField')}</button>` : ''}
+            <span class="md-accordion-chevron" aria-hidden="true">▼</span>
+          </span>
+        </summary>
+        <div class="md-accordion-body">
+          <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
+          <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
+          <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
+        </div>
+      </details>`
+  });
+
+  const savedOrder = Array.isArray(res.order) ? res.order : [];
+  if (savedOrder.length > 0) {
+    serviceCards.sort((a, b) => {
+      const ia = savedOrder.indexOf(a.key);
+      const ib = savedOrder.indexOf(b.key);
+      if (ia === -1 && ib === -1) return 0;
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+  }
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navServices'))}
     ${res.isBoard ? `<div style="display:flex;justify-content:flex-end;margin-bottom:14px;"><button type="button" class="btn btn-sm btn-primary" onclick="modalEditProvider(null)">+ ${t('newProvider')}</button></div>` : ''}
-    ${providerCardsHtml}
-    <details class="card md-accordion">
-      <summary class="md-accordion-summary">
-        <span class="md-accordion-title">🧹 ${t('cleaningTitle')}</span>
-        <span class="md-accordion-right">
-          ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Neteja')">+ ${t('addField')}</button>` : ''}
-          <span class="md-accordion-chevron" aria-hidden="true">▼</span>
-        </span>
-      </summary>
-      <div class="md-accordion-body">
-        <div class="table-wrap"><table><tbody>${renderConfigList('Neteja')}</tbody></table></div>
-      </div>
-    </details>
-    <details class="card md-accordion">
-      <summary class="md-accordion-summary">
-        <span class="md-accordion-title">🛡️ ${t('insuranceTitle')}</span>
-        <span class="md-accordion-right">
-          ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Assegurança')">+ ${t('addField')}</button>` : ''}
-          <span class="md-accordion-chevron" aria-hidden="true">▼</span>
-        </span>
-      </summary>
-      <div class="md-accordion-body">
-        <div class="table-wrap"><table><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
-        <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
-        <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
-      </div>
-    </details>`;
+    <div id="services-list">${serviceCards.map(c => c.html).join('')}</div>`;
+
+  if (res.isBoard) initServicesDragDrop_();
 
   if (res.isBoard && (res.proveidors || []).some(p => !p.rowNumber) && !window._srvRefreshed) {
     window._srvRefreshed = true;
     loadServices();
   }
+}
+
+function initServicesDragDrop_() {
+  const list = document.getElementById('services-list');
+  if (!list) return;
+  let dragEl = null;
+
+  const persistOrder = () => {
+    const order = Array.from(list.querySelectorAll('.md-accordion')).map(el => el.getAttribute('data-srv-key')).filter(Boolean);
+    if (window.STATE.cache.services) {
+      window.STATE.cache.services.order = order;
+      try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
+    }
+    callApi('saveServicesOrder', window.STATE.token, order).catch(() => {});
+  };
+
+  list.querySelectorAll('.md-accordion').forEach(item => {
+    item.addEventListener('dragstart', e => {
+      dragEl = item;
+      item.classList.add('dragging');
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    item.addEventListener('dragend', () => {
+      item.classList.remove('dragging');
+      list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over'));
+      dragEl = null;
+    });
+    item.addEventListener('dragover', e => {
+      e.preventDefault();
+      if (!dragEl || dragEl === item) return;
+      item.classList.add('drag-over');
+    });
+    item.addEventListener('dragleave', () => {
+      item.classList.remove('drag-over');
+    });
+    item.addEventListener('drop', e => {
+      e.preventDefault();
+      item.classList.remove('drag-over');
+      if (!dragEl || dragEl === item) return;
+      const rect = item.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      list.insertBefore(dragEl, after ? item.nextSibling : item);
+      persistOrder();
+    });
+
+    const handle = item.querySelector('.md-drag-handle');
+    if (handle) {
+      handle.addEventListener('touchstart', () => {
+        dragEl = item;
+        item.classList.add('dragging');
+      }, { passive: true });
+      handle.addEventListener('touchmove', e => {
+        if (!dragEl || !e.touches[0]) return;
+        e.preventDefault();
+        const t = e.touches[0];
+        const over = document.elementFromPoint(t.clientX, t.clientY);
+        const target = over && over.closest ? over.closest('#services-list .md-accordion') : null;
+        list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over'));
+        if (target && target !== dragEl) {
+          target.classList.add('drag-over');
+          const rect = target.getBoundingClientRect();
+          const after = (t.clientY - rect.top) > rect.height / 2;
+          list.insertBefore(dragEl, after ? target.nextSibling : target);
+        }
+      }, { passive: false });
+      handle.addEventListener('touchend', () => {
+        if (!dragEl) return;
+        dragEl.classList.remove('dragging');
+        list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over'));
+        dragEl = null;
+        persistOrder();
+      });
+    }
+  });
 }
 
 function modalEditService(rowNumber, defaultSec) {

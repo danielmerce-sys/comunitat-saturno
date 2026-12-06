@@ -365,6 +365,18 @@ th {
 .md-accordion-chevron { color: var(--muted); font-size: 12px; transition: transform 0.2s ease; display: inline-block; }
 .md-accordion[open] .md-accordion-chevron { transform: rotate(180deg); }
 .md-accordion-body { padding: 0 20px 16px; border-top: 1px solid var(--border); }
+.md-drag-handle {
+  cursor: grab;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: -2px;
+  padding: 2px 6px 2px 2px;
+  user-select: none;
+  touch-action: none;
+}
+.md-drag-handle:active { cursor: grabbing; }
+.md-accordion.dragging { opacity: 0.45; }
+.md-accordion.drag-over { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-container); }
 
 @media (max-width: 768px) {
   .layout { flex-direction: column; }
