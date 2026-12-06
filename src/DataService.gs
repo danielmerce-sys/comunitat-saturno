@@ -444,10 +444,13 @@ function getServicesData(token) {
     const provLastRow = Math.min(provSheet.getLastRow(), 60);
     const allVals = provSheet.getRange(1, 1, provLastRow, 6).getValues();
     let startIdx = 1;
+    let colOffset = 1;
     for (let i = 0; i < Math.min(allVals.length, 6); i++) {
-      const joined = allVals[i].map(c => String(c || '').trim().toLowerCase()).join('|');
-      if (joined.includes('servicio') || joined.includes('servei')) {
+      const cells = allVals[i].map(c => String(c || '').trim().toLowerCase());
+      const foundCol = cells.findIndex(c => c.includes('servicio') || c.includes('servei'));
+      if (foundCol !== -1) {
         startIdx = i + 1;
+        colOffset = foundCol;
         break;
       }
     }
@@ -455,10 +458,10 @@ function getServicesData(token) {
       .slice(startIdx)
       .map((r, idx) => ({
         rowNumber: startIdx + idx + 1,
-        servei: String(r[1] || ''),
-        nom: String(r[2] || ''),
-        telefon: String(r[3] || ''),
-        notes: String(r[4] || '')
+        servei: String(r[colOffset] || ''),
+        nom: String(r[colOffset + 1] || ''),
+        telefon: String(r[colOffset + 2] || ''),
+        notes: String(r[colOffset + 3] || '')
       }))
       .filter(p => p.servei || p.nom);
   }
@@ -470,10 +473,10 @@ function getServicesData(token) {
     const vals = servSheet.getRange(2, 1, servSheet.getLastRow() - 1, 4).getValues();
     configItems = vals.map((r, i) => ({
       rowNumber: i + 2,
-      seccio: String(r[0]),
-      clau: String(r[1]),
-      valor: String(r[2]),
-      notes: String(r[3])
+      seccio: String(r[0] || '').trim(),
+      clau: String(r[1] || '').trim(),
+      valor: String(r[2] || ''),
+      notes: String(r[3] || '')
     }));
   }
 
@@ -511,6 +514,21 @@ function saveProviderRow(token, data) {
     sheet.deleteRow(rn);
     return { ok: true };
   }
+
+  // Detectar columna inicial de 'Servei' / 'Servicio'
+  let startCol = 2;
+  const scanRows = Math.min(sheet.getLastRow(), 6);
+  if (scanRows >= 1) {
+    const hdrVals = sheet.getRange(1, 1, scanRows, 6).getValues();
+    for (let i = 0; i < hdrVals.length; i++) {
+      const found = hdrVals[i].map(c => String(c || '').trim().toLowerCase()).findIndex(c => c.includes('servicio') || c.includes('servei'));
+      if (found !== -1) {
+        startCol = found + 1;
+        break;
+      }
+    }
+  }
+
   const rowVals = [
     String((data && data.servei) || '').trim(),
     String((data && data.nom) || '').trim(),
@@ -518,9 +536,10 @@ function saveProviderRow(token, data) {
     String((data && data.notes) || '').trim()
   ];
   if (rn >= 2) {
-    sheet.getRange(rn, 2, 1, 4).setValues([rowVals]);
+    sheet.getRange(rn, startCol, 1, 4).setValues([rowVals]);
   } else {
-    sheet.appendRow(['', rowVals[0], rowVals[1], rowVals[2], rowVals[3]]);
+    const newRow = new Array(startCol - 1).fill('').concat(rowVals);
+    sheet.appendRow(newRow);
   }
   return { ok: true };
 }

@@ -1158,7 +1158,7 @@ function renderServices_(res) {
         <h3 style="margin:0;">${t('providers')}</h3>
         ${res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalEditProvider(null)">+ ${t('newProvider')}</button>` : ''}
       </div>
-      <div class="table-wrap"><table><thead><tr><th>${t('colService')}</th><th>${t('colCompany')}</th><th>${t('phone')}</th><th>${t('colNotes')}</th>${res.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead><tbody>${res.proveidors.map(p => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td>${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditProvider(${p.rowNumber})">✏️</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>${t('colService')}</th><th>${t('colCompany')}</th><th>${t('phone')}</th><th>${t('colNotes')}</th>${res.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead><tbody>${res.proveidors.map((p, idx) => `<tr><td>${escapeHtml(p.servei)}</td><td>${escapeHtml(p.nom)}</td><td>${escapeHtml(p.telefon)}</td><td>${escapeHtml(p.notes)}</td>${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm" onclick="modalEditProvider(${idx})">✏️</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
     </div>
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
@@ -1176,12 +1176,17 @@ function renderServices_(res) {
       <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
       <ul>${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a></li>`).join('')}</ul>
     </div>`;
+
+  if (res.isBoard && (res.proveidors || []).some(p => !p.rowNumber) && !window._srvRefreshed) {
+    window._srvRefreshed = true;
+    loadServices();
+  }
 }
 
 function modalEditService(rowNumber, defaultSec) {
   const items = (window.STATE.cache.services && window.STATE.cache.services.configItems) || [];
   const item = rowNumber ? items.find(c => c.rowNumber === rowNumber) : null;
-  const seccio = item ? item.seccio : (defaultSec || 'Neteja');
+  const seccio = String(item ? item.seccio : (defaultSec || 'Neteja')).trim();
   const clau = item ? item.clau : '';
   const valor = item ? item.valor : '';
   const notes = item ? item.notes : '';
@@ -1193,6 +1198,7 @@ function modalEditService(rowNumber, defaultSec) {
       <select id="m-srv-sec">
         <option value="Neteja" ${seccio === 'Neteja' ? 'selected' : ''}>🧹 ${t('cleaningTitle')}</option>
         <option value="Assegurança" ${seccio === 'Assegurança' ? 'selected' : ''}>🛡️ ${t('insuranceTitle')}</option>
+        ${seccio && seccio !== 'Neteja' && seccio !== 'Assegurança' ? `<option value="${escapeHtml(seccio)}" selected>${escapeHtml(seccio)}</option>` : ''}
       </select>
       <label for="m-srv-clau">${t('fieldKeyLabel')}</label><input id="m-srv-clau" value="${escapeHtml(clau)}" required>
       <label for="m-srv-val">${t('valueLabel')}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
@@ -1230,18 +1236,18 @@ async function deleteServiceField(rowNumber) {
   } catch (err) { onGasError(err); }
 }
 
-function modalEditProvider(rowNumber) {
+function modalEditProvider(idx) {
   const provs = (window.STATE.cache.services && window.STATE.cache.services.proveidors) || [];
-  const p = rowNumber ? provs.find(x => x.rowNumber === rowNumber) : null;
+  const p = (idx !== null && idx !== undefined) ? provs[idx] : null;
   const title = p ? t('editProvider') : t('newProvider');
   openModal(title, `
-    <form onsubmit="event.preventDefault(); submitProviderEdit(${p ? p.rowNumber : 'null'});">
+    <form onsubmit="event.preventDefault(); submitProviderEdit(${p && p.rowNumber ? p.rowNumber : 'null'});">
       <label for="m-prv-servei">${t('colService')}</label><input id="m-prv-servei" value="${escapeHtml(p ? p.servei : '')}" required>
       <label for="m-prv-nom">${t('colCompany')}</label><input id="m-prv-nom" value="${escapeHtml(p ? p.nom : '')}" required>
       <label for="m-prv-tel">${t('phone')}</label><input id="m-prv-tel" type="tel" value="${escapeHtml(p ? p.telefon : '')}">
       <label for="m-prv-notes">${t('colNotes')}</label><input id="m-prv-notes" value="${escapeHtml(p ? p.notes : '')}">
       <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
-        ${p ? `<button type="button" class="btn btn-sm" style="color:var(--danger);border-color:var(--danger);" onclick="deleteProviderRow(${p.rowNumber})">${t('deleteBtn')}</button>` : '<span></span>'}
+        ${p && p.rowNumber ? `<button type="button" class="btn btn-sm" style="color:var(--danger);border-color:var(--danger);" onclick="deleteProviderRow(${p.rowNumber})">${t('deleteBtn')}</button>` : '<span></span>'}
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
           <button type="submit" class="btn btn-primary">${t('save')}</button>
