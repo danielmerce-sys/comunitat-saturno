@@ -1552,10 +1552,44 @@ function setComplianceFilter(filter) {
   if (window.STATE.cache.meetings) renderMeetings_(window.STATE.cache.meetings);
 }
 
+function moveMeeting(idReunio, dir) {
+  const mt = window.STATE.cache.meetings;
+  if (!mt || !Array.isArray(mt.reunions)) return;
+  const idx = mt.reunions.findIndex(r => r.idReunio === idReunio);
+  const target = idx + dir;
+  if (idx === -1 || target < 0 || target >= mt.reunions.length) return;
+  const arr = mt.reunions.slice();
+  const tmp = arr[idx];
+  arr[idx] = arr[target];
+  arr[target] = tmp;
+  mt.reunions = arr;
+  mt.hasCustomOrder = true;
+  saveDataCache_();
+  renderMeetings_(mt);
+  const order = arr.map(r => r.idReunio);
+  callApi('saveMeetingsOrder', window.STATE.token, order).catch(() => {});
+}
+
+function resetMeetingsOrder() {
+  const mt = window.STATE.cache.meetings;
+  if (!mt || !Array.isArray(mt.reunions)) return;
+  mt.reunions = mt.reunions.slice().sort((a, b) => {
+    const cmp = String(b.data || '').localeCompare(String(a.data || ''));
+    if (cmp !== 0) return cmp;
+    return (b.rowNumber || 0) - (a.rowNumber || 0);
+  });
+  mt.hasCustomOrder = false;
+  saveDataCache_();
+  renderMeetings_(mt);
+  callApi('saveMeetingsOrder', window.STATE.token, []).catch(() => {});
+}
+
 function renderMeetings_(res) {
   const tab = window._mtTab || 'REUNIONS';
   const compFilter = window._mtCompFilter || 'ALL';
   const reunions = res.reunions || [];
+  const worksById = {};
+  (res.works || []).forEach(w => { worksById[w.id] = w; });
 
   const approvedActas = reunions.filter(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada');
   let gTotal = 0, gFets = 0;
@@ -1603,6 +1637,10 @@ function renderMeetings_(res) {
                     <span class="progress-label">${r.stats.fets}/${r.stats.total} (${r.stats.percentatge}%)</span>
                   </div>` : ''}
                 <span class="badge">${punts.length} ${escapeHtml(t('pointsCount'))}</span>
+                ${res.isBoard && reunions.length > 1 ? `
+                  <button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); moveMeeting('${escapeHtml(r.idReunio)}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
+                  <button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); moveMeeting('${escapeHtml(r.idReunio)}', 1)" ${idx === reunions.length - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
+                ` : ''}
                 <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
               </div>
             </summary>
@@ -1658,6 +1696,11 @@ function renderMeetings_(res) {
                       <button type="button" class="btn btn-sm" onclick="modalEntityDocs('Punt_Reunio', '${escapeHtml(pt.idPunt)}', '${escapeHtml(pt.titol)}')">
                         ${icon('paperclip')} ${escapeHtml(t('docsLinked'))} (${(pt.docs || []).length})
                       </button>
+                      ${pt.idActuacioObra ? pt.idActuacioObra.split(',').map(s => s.trim()).filter(Boolean).map(wId => {
+                        const w = worksById[wId];
+                        const wLabel = w ? w.titol : wId;
+                        return `<button type="button" class="btn btn-sm btn-tonal-ok" onclick="navigate('works')" title="${escapeHtml(t('workLinkedBadge'))}">${icon('works')} ${escapeHtml(wLabel)}</button>`;
+                      }).join('') : (res.isBoard && pt.requereixActuacio ? `<button type="button" class="btn btn-sm" onclick="runCreateWorkFromPoint(this, '${escapeHtml(pt.idPunt)}')">${icon('works')} ${escapeHtml(t('convertToWorkBtn'))}</button>` : '')}
                       ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="modalEditPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>` : ''}
                       ${res.isBoard && !isApprovedActa ? `<button type="button" class="btn btn-sm btn-icon" onclick="runDeletePoint('${escapeHtml(pt.idPunt)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
                     </div>
@@ -1757,6 +1800,7 @@ function renderMeetings_(res) {
         <button type="button" class="btn btn-primary" onclick="modalNewMeeting()">${icon('plus')} ${escapeHtml(t('newConvocatoria'))}</button>
         <button type="button" class="btn" onclick="modalImportActaFromDrive()">${icon('download')} ${escapeHtml(t('importActaBtn'))}</button>
         <button type="button" class="btn" onclick="modalNewTopic()">${icon('plus')} ${escapeHtml(t('proposeTopic'))}</button>
+        ${res.hasCustomOrder ? `<button type="button" class="btn" onclick="resetMeetingsOrder()">${icon('refresh')} ${escapeHtml(t('resetMeetingsOrder'))}</button>` : ''}
       </div>` : ''}
     <div class="filter-pills" role="tablist" aria-label="${escapeHtml(t('navMeetings'))}">
       <button type="button" role="tab" aria-selected="${tab === 'REUNIONS'}" class="pill-btn ${tab === 'REUNIONS' ? 'active' : ''}" onclick="switchMeetingsTab('REUNIONS')">${icon('meetings')} ${escapeHtml(t('tabMeetings'))} (${reunions.length})</button>
@@ -1977,6 +2021,37 @@ function runDeleteMeeting(idReunio) {
   });
 }
 
+function workOptionsHtml_(selectedId, includeCreateOption) {
+  const works = (window.STATE.cache.meetings && window.STATE.cache.meetings.works)
+    || (window.STATE.cache.works && window.STATE.cache.works.works)
+    || [];
+  const sel = String(selectedId || '').trim();
+  let html = `<option value="">${escapeHtml(t('noLinkedWork'))}</option>`;
+  if (includeCreateOption) {
+    html += `<option value="__NEW__">${escapeHtml(t('createNewWorkFromPoint'))}</option>`;
+  }
+  works.forEach(w => {
+    const label = `${w.any ? `[${w.any}] ` : ''}${w.titol}`;
+    html += `<option value="${escapeHtml(w.id)}" ${sel === w.id ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+  });
+  return html;
+}
+
+async function runCreateWorkFromPoint(btn, idPunt, returnToWorks) {
+  if (btn) btn.disabled = true;
+  try {
+    await callApi('createWorkFromPoint', window.STATE.token, { idPunt });
+    showToast(t('workCreatedFromPointOk'), 'ok');
+    delete window.STATE.cache.works;
+    delete window.STATE.cache.dashboard;
+    invalidateMeetingsCache_();
+    navigate(returnToWorks ? 'works' : 'meetings', true);
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    onGasError(err);
+  }
+}
+
 function modalEditPoint(idReunio, idPunt) {
   const reunions = (window.STATE.cache.meetings && window.STATE.cache.meetings.reunions) || [];
   const r = reunions.find(x => x.idReunio === idReunio);
@@ -1989,6 +2064,8 @@ function modalEditPoint(idReunio, idPunt) {
       <label for="m-pte-desc">${escapeHtml(t('detailLabel'))}</label><textarea id="m-pte-desc" rows="3">${escapeHtml(pt.descripcio || '')}</textarea>
       <label for="m-pte-resp">${escapeHtml(t('responsibleLabel'))}</label><input id="m-pte-resp" value="${escapeHtml(pt.responsable || '')}">
       <label for="m-pte-lim">${escapeHtml(t('dueDateLabel'))}</label><input id="m-pte-lim" type="date" value="${escapeHtml(pt.dataLimit || '')}">
+      <label for="m-pte-work">${escapeHtml(t('linkWorkLabel'))}</label>
+      <select id="m-pte-work">${workOptionsHtml_(pt.idActuacioObra || '', true)}</select>
       <label class="check-row"><input type="checkbox" id="m-pte-req" ${pt.requereixActuacio ? 'checked' : ''}><span>${escapeHtml(t('requiresAction'))}</span></label>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="btn" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
@@ -1998,6 +2075,8 @@ function modalEditPoint(idReunio, idPunt) {
 }
 
 async function submitEditPoint(idReunio, idPunt) {
+  const workSel = document.getElementById('m-pte-work').value;
+  const createNewWork = workSel === '__NEW__';
   const payload = {
     idReunio,
     idPunt,
@@ -2006,14 +2085,23 @@ async function submitEditPoint(idReunio, idPunt) {
     descripcio: document.getElementById('m-pte-desc').value,
     responsable: document.getElementById('m-pte-resp').value,
     dataLimit: document.getElementById('m-pte-lim').value,
-    requereixActuacio: document.getElementById('m-pte-req').checked
+    requereixActuacio: document.getElementById('m-pte-req').checked,
+    idActuacioObra: createNewWork ? '' : workSel
   };
   setModalBusy(true);
   try {
     await callApi('saveMeetingPoint', window.STATE.token, payload);
+    if (createNewWork) {
+      const cw = await callApi('createWorkFromPoint', window.STATE.token, { idPunt });
+      if (cw && cw.id) payload.idActuacioObra = cw.id;
+    }
     closeModal();
+    delete window.STATE.cache.works;
     const mt = window.STATE.cache.meetings;
-    if (mt && mt.reunions) {
+    if (createNewWork) {
+      invalidateMeetingsCache_();
+      navigate('meetings', true);
+    } else if (mt && mt.reunions) {
       const r = mt.reunions.find(x => x.idReunio === idReunio);
       const pt = r && (r.punts || []).find(p => p.idPunt === idPunt);
       if (pt) {
@@ -2105,6 +2193,8 @@ function modalAddPoint(idReunio) {
       <label for="m-pt-titol">${escapeHtml(t('colTitle'))}</label><input id="m-pt-titol" required>
       <label for="m-pt-desc">${escapeHtml(t('detailLabel'))}</label><textarea id="m-pt-desc" rows="3"></textarea>
       <label for="m-pt-resp">${escapeHtml(t('responsibleLabel'))}</label><input id="m-pt-resp" placeholder="President / Proveïdor...">
+      <label for="m-pt-work">${escapeHtml(t('linkWorkLabel'))}</label>
+      <select id="m-pt-work">${workOptionsHtml_('', false)}</select>
       <label class="check-row"><input type="checkbox" id="m-pt-req" checked><span>${escapeHtml(t('requiresAction'))}</span></label>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="btn" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
@@ -2119,6 +2209,7 @@ async function submitAddPoint(idReunio) {
     titol: document.getElementById('m-pt-titol').value,
     descripcio: document.getElementById('m-pt-desc').value,
     responsable: document.getElementById('m-pt-resp').value,
+    idActuacioObra: document.getElementById('m-pt-work').value,
     requereixActuacio: document.getElementById('m-pt-req').checked
   };
   setModalBusy(true);
@@ -2126,6 +2217,7 @@ async function submitAddPoint(idReunio) {
     await callApi('saveMeetingPoint', window.STATE.token, payload);
     closeModal();
     showToast(t('savedOk'), 'ok');
+    delete window.STATE.cache.works;
     invalidateMeetingsCache_();
     navigate('meetings', true);
   } catch (err) {
@@ -2191,6 +2283,8 @@ function modalVotePoints(idReunio) {
             </div>
             <label>${escapeHtml(t('agreementDetailLabel'))}</label>
             <textarea class="vp-acord" rows="2">${escapeHtml(pt.detallAcord || '')}</textarea>
+            <label>${escapeHtml(t('linkWorkLabel'))}</label>
+            <select class="vp-work">${workOptionsHtml_(pt.idActuacioObra || '', false)}</select>
             <label class="check-row"><input type="checkbox" class="vp-req" ${pt.requereixActuacio ? 'checked' : ''}><span>${escapeHtml(t('requiresAction'))}</span></label>
           </div>
         `).join('')}
@@ -2209,6 +2303,7 @@ async function submitVotePoints() {
     decisio: card.querySelector('.vp-dec').value,
     responsable: card.querySelector('.vp-resp').value,
     detallAcord: card.querySelector('.vp-acord').value,
+    idActuacioObra: card.querySelector('.vp-work').value,
     requereixActuacio: card.querySelector('.vp-req').checked
   }));
   setModalBusy(true);
@@ -2216,6 +2311,7 @@ async function submitVotePoints() {
     await callApi('updatePointDecisionsBatch', window.STATE.token, decisions);
     closeModal();
     showToast(t('savedOk'), 'ok');
+    delete window.STATE.cache.works;
     invalidateMeetingsCache_();
     navigate('meetings', true);
   } catch (err) {
@@ -2442,6 +2538,43 @@ function renderWorks_(res) {
   const totalBudget = filteredWorks.reduce((acc, w) => acc + (Number(w.pressupost) || 0), 0);
   const totalFinal = filteredWorks.reduce((acc, w) => acc + (Number(w.importFinal) || 0), 0);
   const docs = res.documents || [];
+  const worksById = {};
+  allWorks.forEach(w => { worksById[w.id] = w; });
+  const ca = res.currentActa;
+  const caPoints = (ca && ca.punts) || [];
+  const currentActaHtml = ca ? `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0;">${icon('meetings')} ${escapeHtml(t('currentActaWorksTitle'))} (${caPoints.length})</h3>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(formatShortDate_(ca.data))} · ${escapeHtml(tVal(ca.tipus))}</div>
+        </div>
+        ${ca.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(ca.docActaUrl)}" target="_blank" rel="noopener">${icon('external-link')} ${escapeHtml(t('viewActaDoc'))}</a>` : ''}
+      </div>
+      ${caPoints.length === 0 ? `<div class="empty-state">${escapeHtml(t('noCurrentActaWorks'))}</div>` : `
+        <div class="point-list">
+          ${caPoints.map(pt => {
+            const linkedIds = String(pt.idActuacioObra || '').split(',').map(s => s.trim()).filter(Boolean);
+            const linkedWork = linkedIds.length > 0 ? worksById[linkedIds[0]] : null;
+            return `
+              <div class="point-card">
+                <div class="point-card-header">
+                  <div class="point-card-title">${pt.ordre}. ${escapeHtml(pt.titol)}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    ${decisionBadge_(pt.decisio)}
+                    ${pt.decisio === 'Aprovat' ? execBadge_(pt.estatExecucio) : ''}
+                  </div>
+                </div>
+                ${pt.detallAcord || pt.descripcio ? `<div class="point-card-desc">${escapeHtml(pt.detallAcord || pt.descripcio)}</div>` : ''}
+                <div class="point-card-actions">
+                  ${linkedIds.length > 0
+                    ? `<span class="badge badge-ok">${icon('works')} ${escapeHtml(linkedWork ? `${linkedWork.titol} (${tVal(linkedWork.estat)})` : linkedIds.join(', '))}</span>`
+                    : (res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" onclick="runCreateWorkFromPoint(this, '${escapeHtml(pt.idPunt)}', true)">${icon('plus')} ${escapeHtml(t('registerAsWorkBtn'))}</button>` : `<span class="badge">${escapeHtml(t('pendingLabel'))}</span>`)}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`}
+    </div>` : '';
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navWorks'))}
@@ -2450,6 +2583,7 @@ function renderWorks_(res) {
       <div class="card"><div class="kpi-label">${t('colBudget')}</div><div class="kpi-val">${escapeHtml(formatEur(totalBudget))}</div></div>
       <div class="card"><div class="kpi-label">${t('finalAmountLabel')}</div><div class="kpi-val" style="color:var(--primary);">${escapeHtml(formatEur(totalFinal))}</div></div>
     </div>
+    ${currentActaHtml}
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <h3 style="margin:0;">${t('worksRegistry')} (${filteredWorks.length})</h3>
@@ -2462,7 +2596,15 @@ function renderWorks_(res) {
       ${filteredWorks.length === 0 ? `<div class="empty-state">${escapeHtml(t('noWorksMatch'))}</div>` : `
       <div class="table-wrap"><table><thead><tr><th>${t('colYear')}</th><th>${t('colTitle')}</th><th>${t('colProvider')}</th><th>${t('colBudget')}</th><th>${t('colStatus')}</th><th>${t('colActions')}</th></tr></thead><tbody>${filteredWorks.map(w => {
         const cnt = docs.filter(d => d.idEntitat === w.id).length;
-        return `<tr><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(w.enllac)}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" onclick="modalEntityDocs('Obra_Reforma', '${escapeHtml(w.id)}', '${escapeHtml(w.titol)}')">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" onclick="modalEditWork(${w.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteWork(${w.rowNumber})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
+        const pts = w.linkedPoints || [];
+        const ptsHtml = pts.length > 0 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${pts.map(lp => {
+          const label = `${formatShortDate_(lp.data) || lp.idReunio} · #${lp.ordre} (${tVal(lp.decisio)})`;
+          return lp.docActaUrl
+            ? `<a href="${escapeHtml(lp.docActaUrl)}" target="_blank" rel="noopener" class="badge badge-info" style="text-decoration:none;" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</a>`
+            : `<button type="button" class="badge badge-info" style="border:none;cursor:pointer;" onclick="navigate('meetings')" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</button>`;
+        }).join('')}</div>` : '';
+        const bankHtml = w.linkedBankTotal > 0 ? `<div style="color:var(--ok);font-size:12px;">${escapeHtml(t('bankPaidLabel'))}: ${escapeHtml(formatEur(w.linkedBankTotal))}</div>` : '';
+        return `<tr><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}${bankHtml}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(w.enllac)}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" onclick="modalEntityDocs('Obra_Reforma', '${escapeHtml(w.id)}', '${escapeHtml(w.titol)}')">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" onclick="modalEditWork(${w.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteWork(${w.rowNumber})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`}
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('worksDriveDocs')}</h3>${renderTree(res.driveTree)}</div>`;
@@ -2480,6 +2622,7 @@ function modalEditWork(rowNumber) {
 
 function modalWorkForm_(w) {
   const isEdit = Boolean(w);
+  const hasLinkedPoints = Boolean(w && w.linkedPoints && w.linkedPoints.length > 0);
   openModal(isEdit ? t('editField') : t('newWork'), `
     <form onsubmit="event.preventDefault(); submitWork(${isEdit ? w.rowNumber : 'null'});">
       <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px;">
@@ -2492,6 +2635,7 @@ function modalWorkForm_(w) {
           <option value="Pagat" ${(w && w.estat === 'Pagat') ? 'selected' : ''}>${escapeHtml(tVal('Pagat'))}</option>
         </select></div>
       </div>
+      ${hasLinkedPoints ? `<div style="font-size:12px;color:var(--muted);margin:-4px 0 10px;">${escapeHtml(t('syncPointsDoneNote'))}</div>` : ''}
       <label for="m-wk-titol">${t('colTitle')}</label><input id="m-wk-titol" value="${escapeHtml(w ? w.titol : '')}" required>
       <label for="m-wk-desc">${t('detailLabel')}</label><textarea id="m-wk-desc" rows="2">${escapeHtml(w ? (w.descripcio || '') : '')}</textarea>
       <label for="m-wk-prov">${t('colProvider')}</label><input id="m-wk-prov" value="${escapeHtml(w ? (w.proveidor || '') : '')}">
@@ -2525,6 +2669,7 @@ async function submitWork(rowNumber) {
     closeModal();
     showToast(t('savedOk'), 'ok');
     delete window.STATE.cache.dashboard;
+    invalidateMeetingsCache_();
     navigate('works', true);
   } catch (err) {
     setModalBusy(false);
