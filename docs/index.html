@@ -19,6 +19,7 @@
             <button type="button" id="login-lang-ca" onclick="switchLoginLang('ca')" class="active" aria-pressed="true">CA</button>
             <button type="button" id="login-lang-es" onclick="switchLoginLang('es')" aria-pressed="false">ES</button>
           </div>
+          <button type="button" class="btn btn-sm btn-icon" id="login-btn-font" onclick="toggleFontSize()" aria-label="Mida de lletra" aria-pressed="false" title="Lletra gran">A+</button>
           <button type="button" class="btn btn-sm btn-icon" id="login-btn-theme" onclick="toggleTheme()" aria-label="Canviar tema" title="Mode fosc / clar"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
         </div>
       </div>
@@ -71,6 +72,7 @@
           <button type="button" id="app-lang-ca" onclick="switchAppLang('ca')">CA</button>
           <button type="button" id="app-lang-es" onclick="switchAppLang('es')">ES</button>
         </div>
+        <button type="button" class="btn btn-sm btn-icon" id="btn-font" onclick="toggleFontSize()" aria-label="Mida de lletra" aria-pressed="false" title="Lletra gran">A+</button>
         <button type="button" class="btn btn-sm btn-icon" id="btn-theme" onclick="toggleTheme()" aria-label="Canviar tema" title="Mode fosc / clar"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
         <button type="button" class="btn btn-sm" id="btn-logout" onclick="doLogout()">Sortir</button>
       </div>
@@ -95,7 +97,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="i18n.js?v=20261207f"></script>
-  <script src="app.js?v=20261207f"></script>
+  <script src="i18n.js?v=20261207g"></script>
+  <script src="app.js?v=20261207g"></script>
 </body>
 </html>

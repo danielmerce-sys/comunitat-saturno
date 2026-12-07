@@ -94,6 +94,32 @@ function toggleTheme() {
   applyTheme(saved || 'light');
 })();
 
+function applyFontSize(mode) {
+  const isLarge = mode === 'large';
+  if (isLarge) document.documentElement.setAttribute('data-font', 'large');
+  else document.documentElement.removeAttribute('data-font');
+  ['btn-font', 'login-btn-font'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(isLarge));
+      btn.classList.toggle('btn-primary', isLarge);
+    }
+  });
+}
+
+function toggleFontSize() {
+  const isLarge = document.documentElement.getAttribute('data-font') === 'large';
+  const next = isLarge ? 'normal' : 'large';
+  applyFontSize(next);
+  try { localStorage.setItem('cs_font', next); } catch (e) {}
+}
+
+(function initFontSize() {
+  let saved = null;
+  try { saved = localStorage.getItem('cs_font'); } catch (e) {}
+  applyFontSize(saved || 'normal');
+})();
+
 function getApiUrl() {
   return DEFAULT_API_URL || localStorage.getItem('cs_api_url') || '';
 }
@@ -692,7 +718,20 @@ function renderDashboard_(res) {
         <span class="card-title-icon" style="width:40px;height:40px;border-radius:12px;">${icon('myflat')}</span>
         <div>
           <div class="kpi-label" style="margin-bottom:2px;">${t('navMyFlat')}</div>
-          <div style="font-size:16px;font-weight:700;">${escapeHtml(s.pis || '')} · ${escapeHtml(s.nom || '')}</div>
+          <div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>${escapeHtml(s.pis || '')} · ${escapeHtml(s.nom || '')}</span>
+            ${(() => {
+              const myPis = String(s.pis || '').trim().toLowerCase();
+              const myQuota = (tr.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === myPis);
+              if (!myQuota) return '';
+              const curQ = Math.floor(new Date().getMonth() / 3);
+              const qIdxs = [0, 3, 6, 9].slice(0, curQ + 1);
+              const unpaid = qIdxs.filter(i => !myQuota.months[i] || myQuota.months[i].val === '').length;
+              return unpaid === 0
+                ? `<span class="badge badge-ok">${icon('check-circle')} ${escapeHtml(t('flatUpToDate'))} (20${escapeHtml(tr.quotaYear || '26')})</span>`
+                : `<span class="badge badge-warn">${icon('alert-circle')} ${unpaid} ${escapeHtml(t('flatPendingQuotas'))}</span>`;
+            })()}
+          </div>
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -764,7 +803,31 @@ function renderDashboard_(res) {
         ${res.comunicats.map(c => `<a class="doc-link" href="${c.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('recentNotices'))} (${escapeHtml(formatShortDate_(c.updated))})</span><br><strong>${escapeHtml(c.name)}</strong></span>${icon('external-link')}</a>`).join('')}
       </div>
       <p class="badge badge-ok" style="margin:0;display:inline-flex;align-items:center;gap:6px;">${icon('sparkles')} ${t('cleaningNote')}</p>
-    </div>`;
+    </div>
+
+    ${(() => {
+      const items = sv.configItems || [];
+      const findVal = (secRe, keyRe) => {
+        const it = items.find(c => secRe.test(c.seccio || '') && keyRe.test(c.clau || ''));
+        return it ? String(it.valor || '').trim() : '';
+      };
+      const insComp = findVal(/asseguran/i, /companyia/i);
+      const insTel = findVal(/asseguran/i, /tel/i);
+      const cleanEmp = findVal(/neteja/i, /empresa/i);
+      const cleanTel = findVal(/neteja/i, /tel/i);
+      if (!insComp && !insTel && !cleanEmp && !cleanTel) return '';
+      return `
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <h3 class="card-title-row" style="margin:0;"><span class="card-title-icon">${icon('phone')}</span> ${escapeHtml(t('usefulPhonesTitle'))}</h3>
+            <button type="button" class="btn btn-sm" onclick="navigate('services')">${escapeHtml(t('viewServicesBtn'))}</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+            ${(insComp || insTel) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('insuranceTitle'))}</div><div><strong>${escapeHtml(insComp || '—')}</strong>${insTel ? ` · <a href="tel:${escapeHtml(insTel)}">${escapeHtml(insTel)}</a>` : ''}</div></div>` : ''}
+            ${(cleanEmp || cleanTel) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('cleaningTitle'))}</div><div><strong>${escapeHtml(cleanEmp || '—')}</strong>${cleanTel ? ` · <a href="tel:${escapeHtml(cleanTel)}">${escapeHtml(cleanTel)}</a>` : ''}</div></div>` : ''}
+          </div>
+        </div>`;
+    })()}`;
 }
 
 async function loadMyFlat() {
@@ -779,7 +842,7 @@ async function loadMyFlat() {
 function renderMyFlat_(res) {
   const o = res.owner, r = res.resident;
   const tr = window.STATE.cache.treasury || {};
-  const myQuota = (tr.quotas || []).find(q => String(q.pis || '').trim().toLowerCase() === String(o.pis || '').trim().toLowerCase());
+  const myQuota = (tr.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === String(o.pis || '').trim().toLowerCase());
   const qDefs = [
     { label: 'T1', idx: 0 },
     { label: 'T2', idx: 3 },
@@ -1318,25 +1381,25 @@ function renderQuotasTab_(res, subTabsHtml) {
       <div class="card">
         ${hasOtherMonths && !showAll ? `<p style="margin:0 0 10px;font-size:12px;color:var(--muted);">ℹ️ ${escapeHtml(t('otherMonthsNote'))}</p>` : ''}
         <div class="table-wrap">
-          <table>
+          <table class="mobile-cards">
             <thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th>${qDefs.map(d => `<th>${escapeHtml(d.label)}</th>`).join('')}<th>Total</th></tr></thead>
             <tbody>
               ${quotas.map(q => {
                 const pisLabel = formatPis_(q.pis);
                 const isMine = myPis && pisLabel.toLowerCase() === myPis;
                 return `<tr class="${isMine ? 'row-highlight' : ''}">
-                <td><strong>${escapeHtml(pisLabel)}</strong></td>
-                <td>${escapeHtml(q.nom)}</td>
+                <td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(pisLabel)}</strong></td>
+                <td data-label="${escapeHtml(t('name'))}">${escapeHtml(q.nom)}</td>
                 ${qDefs.map(d => {
                   const m = q.months[d.idx] || { val: '', colIndex: d.col };
                   const v = m.val || '';
                   const cls = v ? 'badge-ok' : 'badge-warn';
                   const txt = v ? (isNaN(Number(v)) ? v : `${v} €`) : '—';
                   return res.isBoard
-                    ? `<td><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" onclick="modalEditQuota_('${yr}', ${q.rowNumber}, ${d.col}, '${escapeHtml(pisLabel)}', '${escapeHtml(d.label)}', '${escapeHtml(v)}')">${escapeHtml(txt)}</button></td>`
-                    : `<td><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
+                    ? `<td data-label="${escapeHtml(d.label)}"><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" onclick="modalEditQuota_('${yr}', ${q.rowNumber}, ${d.col}, '${escapeHtml(pisLabel)}', '${escapeHtml(d.label)}', '${escapeHtml(v)}')">${escapeHtml(txt)}</button></td>`
+                    : `<td data-label="${escapeHtml(d.label)}"><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
                 }).join('')}
-                <td><strong>${escapeHtml(q.total || '0')} €</strong></td>
+                <td data-label="Total"><strong>${escapeHtml(q.total || '0')} €</strong></td>
               </tr>`;
               }).join('')}
             </tbody>
@@ -1811,7 +1874,7 @@ function renderMeetings_(res) {
                   ${pt.idActuacioObra ? pt.idActuacioObra.split(',').map(s => s.trim()).filter(Boolean).map(wId => {
                     const w = worksById[wId];
                     const wLabel = w ? w.titol : wId;
-                    return `<button type="button" class="btn btn-sm btn-tonal-ok" onclick="navigate('works')" title="${escapeHtml(t('workLinkedBadge'))}">${icon('works')} ${escapeHtml(wLabel)}</button>`;
+                    return `<button type="button" class="btn btn-sm btn-tonal-ok" onclick="focusWork('${escapeHtml(wId)}')" title="${escapeHtml(t('workLinkedBadge'))}">${icon('works')} ${escapeHtml(wLabel)}</button>`;
                   }).join('') : (res.isBoard && pt.requereixActuacio ? `<button type="button" class="btn btn-sm" onclick="runCreateWorkFromPoint(this, '${escapeHtml(pt.idPunt)}')">${icon('works')} ${escapeHtml(t('convertToWorkBtn'))}</button>` : '')}
                   ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="modalEditPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>` : ''}
                   ${res.isBoard && !isApprovedActa ? `<button type="button" class="btn btn-sm btn-icon" onclick="runDeletePoint('${escapeHtml(pt.idPunt)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
@@ -1824,9 +1887,17 @@ function renderMeetings_(res) {
   };
 
   let tabHtml = '';
+  const guideMap = {
+    TOPICS: t('guideTopics'),
+    CONVOCATORIES: t('guideConvocatories'),
+    ACTES: t('guideActes'),
+    DOCS: t('guideDocs')
+  };
+  const guideHtml = `<p style="margin:0 0 12px;font-size:13px;color:var(--muted);">${escapeHtml(guideMap[tab] || '')}</p>`;
+
   if (tab === 'TOPICS') {
     const topicsList = res.topics || [];
-    tabHtml = `
+    tabHtml = guideHtml + `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <h3 style="margin:0;">${escapeHtml(t('tabTopics'))} (${topicsList.length})</h3>
@@ -1836,15 +1907,15 @@ function renderMeetings_(res) {
           </div>
         </div>
         <div class="table-wrap" style="margin-top:10px;">
-          <table>
+          <table class="mobile-cards">
             <thead><tr>${res.isBoard ? `<th style="width:32px;"></th>` : ''}<th>${escapeHtml(t('colTitle'))}</th><th>${escapeHtml(t('colProposedBy'))}</th><th>${escapeHtml(t('colPriority'))}</th><th>${escapeHtml(t('colStatus'))}</th>${res.isBoard ? `<th>${escapeHtml(t('colActions'))}</th>` : ''}</tr></thead>
-            <tbody>${topicsList.length === 0 ? `<tr><td colspan="${res.isBoard ? 6 : 4}" class="empty-state">—</td></tr>` : topicsList.map(tp => `<tr>${res.isBoard ? `<td><input type="checkbox" class="mt-topic-select-cb" value="${escapeHtml(tp.id)}" ${tp.estat === 'Obert' ? 'checked' : ''} ${tp.estat === 'Resolt' ? 'disabled' : ''} aria-label="${escapeHtml(tp.titol)}"></td>` : ''}<td><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td>${escapeHtml(tp.proposatPer)}</td><td>${escapeHtml(tVal(tp.prioritat))}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td>${res.isBoard ? `<td style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody>
+            <tbody>${topicsList.length === 0 ? `<tr><td colspan="${res.isBoard ? 6 : 4}" class="empty-state">—</td></tr>` : topicsList.map(tp => `<tr>${res.isBoard ? `<td data-label=""><input type="checkbox" class="mt-topic-select-cb" value="${escapeHtml(tp.id)}" ${tp.estat === 'Obert' ? 'checked' : ''} ${tp.estat === 'Resolt' ? 'disabled' : ''} aria-label="${escapeHtml(tp.titol)}"></td>` : ''}<td data-label="${escapeHtml(t('colTitle'))}"><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td data-label="${escapeHtml(t('colProposedBy'))}">${escapeHtml(tp.proposatPer)}</td><td data-label="${escapeHtml(t('colPriority'))}">${escapeHtml(tVal(tp.prioritat))}</td><td data-label="${escapeHtml(t('colStatus'))}"><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td>${res.isBoard ? `<td data-label="" style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody>
           </table>
         </div>
       </div>`;
   } else if (tab === 'CONVOCATORIES') {
     if (convocatoriesList.length === 0) {
-      tabHtml = `
+      tabHtml = guideHtml + `
         <div class="empty-state">
           <p style="margin-top:0;">${escapeHtml(t('noConvocatoriesYet'))}</p>
           ${res.isBoard ? `<button type="button" class="btn btn-primary" onclick="modalNewMeeting()">${icon('plus')} ${escapeHtml(t('newConvocatoria'))}</button>` : ''}
@@ -1855,7 +1926,7 @@ function renderMeetings_(res) {
           <h3 style="margin:0;">${escapeHtml(t('tabConvocatories'))} (${convocatoriesList.length})</h3>
           <button type="button" class="btn btn-sm btn-primary" onclick="modalNewMeeting()">${icon('plus')} ${escapeHtml(t('newConvocatoria'))}</button>
         </div>` : '';
-      tabHtml = convBar + convocatoriesList.map((r, idx) => renderMeetingCard(r, idx, convocatoriesList.length, false)).join('');
+      tabHtml = guideHtml + convBar + convocatoriesList.map((r, idx) => renderMeetingCard(r, idx, convocatoriesList.length, false)).join('');
     }
   } else if (tab === 'ACTES') {
     const boardActesActions = res.isBoard ? `
@@ -1883,9 +1954,9 @@ function renderMeetings_(res) {
       </div>` : '';
 
     if (actesList.length === 0) {
-      tabHtml = `${summaryHtml}<div class="empty-state"><p style="margin:0;">${escapeHtml(t('noActesYet'))}</p></div>`;
+      tabHtml = guideHtml + `${summaryHtml}<div class="empty-state"><p style="margin:0;">${escapeHtml(t('noActesYet'))}</p></div>`;
     } else {
-      tabHtml = summaryHtml + actesList.map((r, idx) => renderMeetingCard(r, idx, actesList.length, true)).join('');
+      tabHtml = guideHtml + summaryHtml + actesList.map((r, idx) => renderMeetingCard(r, idx, actesList.length, true)).join('');
     }
   } else {
     const rawMeetingDocs = (res.convocatories || []).concat(res.actes || []);
@@ -1920,7 +1991,7 @@ function renderMeetings_(res) {
         </div>`;
     }).join('');
 
-    tabHtml = `
+    tabHtml = guideHtml + `
       <div class="card">
         <h3 style="margin-top:0;">${escapeHtml(t('convAndActes'))} (Drive)</h3>
         ${groupedHtml}
@@ -1946,8 +2017,6 @@ function printActa(idReunio) {
   const reunions = (window.STATE.cache.meetings && window.STATE.cache.meetings.reunions) || [];
   const r = reunions.find(x => x.idReunio === idReunio);
   if (!r) return;
-  const win = window.open('', '_blank', 'width=900,height=750');
-  if (!win) { showToast('Permet les finestres emergents per imprimir.', 'err'); return; }
   const dateStr = formatShortDate_(r.data) || r.data || '';
   const puntsHtml = (r.punts || []).map(pt => `
     <div style="margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;page-break-inside:avoid;">
@@ -1960,7 +2029,7 @@ function printActa(idReunio) {
       ${(pt.responsable || pt.dataLimit) ? `<div style="margin-top:4px;font-size:12px;color:#475569;">${pt.responsable ? `${escapeHtml(t('responsibleLabel'))}: ${escapeHtml(pt.responsable)}` : ''}${pt.dataLimit ? ` · ${escapeHtml(t('dueDateLabel'))}: ${escapeHtml(formatShortDate_(pt.dataLimit))}` : ''}</div>` : ''}
     </div>`).join('');
 
-  win.document.write(`<!DOCTYPE html>
+  const html = `<!DOCTYPE html>
 <html lang="${window.STATE.lang || 'ca'}">
 <head>
   <meta charset="utf-8">
@@ -1997,10 +2066,31 @@ function printActa(idReunio) {
     <div class="sig-box">${escapeHtml(t('signaturePresident'))}</div>
     <div class="sig-box">${escapeHtml(t('signatureSecretary'))}</div>
   </div>
-  <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };<\/script>
 </body>
-</html>`);
-  win.document.close();
+</html>`;
+
+  const win = window.open('', '_blank', 'width=900,height=750');
+  if (win) {
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
+    return;
+  }
+  const prev = document.getElementById('cs-print-frame');
+  if (prev) prev.remove();
+  const iframe = document.createElement('iframe');
+  iframe.id = 'cs-print-frame';
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+  }, 250);
 }
 
 function modalImportActaFromDrive() {
@@ -2810,10 +2900,24 @@ function renderWorks_(res) {
             : `<button type="button" class="badge badge-info" style="border:none;cursor:pointer;" onclick="navigate('meetings')" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</button>`;
         }).join('')}</div>` : '';
         const bankHtml = w.linkedBankTotal > 0 ? `<div style="color:var(--ok);font-size:12px;">${escapeHtml(t('bankPaidLabel'))}: ${escapeHtml(formatEur(w.linkedBankTotal))}</div>` : '';
-        return `<tr><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}${bankHtml}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(w.enllac)}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" onclick="modalEntityDocs('Obra_Reforma', '${escapeHtml(w.id)}', '${escapeHtml(w.titol)}')">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" onclick="modalEditWork(${w.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteWork(${w.rowNumber})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
+        const isFocused = window._focusWorkId && window._focusWorkId === w.id;
+        return `<tr data-work-id="${escapeHtml(w.id)}" class="${isFocused ? 'row-highlight' : ''}"><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}${bankHtml}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(w.enllac)}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" onclick="modalEntityDocs('Obra_Reforma', '${escapeHtml(w.id)}', '${escapeHtml(w.titol)}')">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" onclick="modalEditWork(${w.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteWork(${w.rowNumber})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`}
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('worksDriveDocs')}</h3>${renderTree(res.driveTree)}</div>`;
+
+  if (window._focusWorkId) {
+    const targetRow = document.querySelector(`tr[data-work-id="${CSS.escape(window._focusWorkId)}"]`);
+    if (targetRow) {
+      setTimeout(() => targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+    }
+    window._focusWorkId = null;
+  }
+}
+
+function focusWork(workId) {
+  window._focusWorkId = workId;
+  navigate('works');
 }
 
 function modalNewWork() {
