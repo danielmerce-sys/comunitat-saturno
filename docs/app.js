@@ -1294,7 +1294,10 @@ function renderQuotasTab_(res, subTabsHtml) {
         </select>
         ${res.isBoard && quotas.length === 0 ? `<button type="button" class="btn btn-sm btn-primary" onclick="createQuotaYear_('${yr}')">${icon('plus')} ${t('createQuotaYear')} 20${yr}</button>` : ''}
       </div>
-      ${quotas.length > 0 ? `<button type="button" class="btn btn-sm" onclick="window._trQuotasAllMonths=!window._trQuotasAllMonths; renderTreasury_(window.STATE.cache.treasury);">${escapeHtml(showAll ? t('showQuarterly') : t('showAllMonths'))}</button>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        ${res.isBoard && quotas.length > 0 ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalBatchQuotas_('${yr}')">${icon('edit')} ${escapeHtml(t('batchQuotasBtn'))}</button>` : ''}
+        ${quotas.length > 0 ? `<button type="button" class="btn btn-sm" onclick="window._trQuotasAllMonths=!window._trQuotasAllMonths; renderTreasury_(window.STATE.cache.treasury);">${escapeHtml(showAll ? t('showQuarterly') : t('showAllMonths'))}</button>` : ''}
+      </div>
     </div>
 
     ${quotas.length === 0 ? `<div class="card"><p style="margin:0;color:var(--muted);">${t('noQuotaSheet')}</p></div>` : `
@@ -1350,6 +1353,100 @@ async function submitQuotaEdit_(yr, rowNumber, colIndex) {
   setModalBusy(true);
   try {
     await callApi('updateQuotaCell', window.STATE.token, yr, rowNumber, colIndex, val);
+    closeModal();
+    showToast(t('savedOk'), 'ok');
+    loadTreasury(yr);
+  } catch (err) {
+    setModalBusy(false);
+    showModalError(tErr(err.message));
+  }
+}
+
+function modalBatchQuotas_(yr) {
+  const tr = window.STATE.cache.treasury || {};
+  const quotas = tr.quotas || [];
+  if (quotas.length === 0) return;
+  const monthNames = t('monthsShort');
+  const showAll = Boolean(window._trQuotasAllMonths);
+  const qDefs = showAll
+    ? monthNames.map((lbl, idx) => ({ label: lbl, idx, col: idx + 4 }))
+    : [
+        { label: `T1 (${monthNames[0]})`, idx: 0, col: 4 },
+        { label: `T2 (${monthNames[3]})`, idx: 3, col: 7 },
+        { label: `T3 (${monthNames[6]})`, idx: 6, col: 10 },
+        { label: `T4 (${monthNames[9]})`, idx: 9, col: 13 }
+      ];
+  const curMonthIdx = new Date().getMonth();
+  const defaultIdx = showAll ? curMonthIdx : (curMonthIdx < 3 ? 0 : curMonthIdx < 6 ? 3 : curMonthIdx < 9 ? 6 : 9);
+  const firstDef = qDefs.find(d => d.idx === defaultIdx) || qDefs[0];
+
+  openModal(`${t('batchQuotasTitle')} · 20${yr}`, `
+    <form onsubmit="event.preventDefault(); submitBatchQuotas_('${escapeHtml(yr)}');">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;margin-bottom:12px;">
+        <div>
+          <label for="m-bq-col">${escapeHtml(t('selectQuarterMonth'))}</label>
+          <select id="m-bq-col" onchange="onBatchQuotaColChange_()">
+            ${qDefs.map(d => `<option value="${d.col}" data-idx="${d.idx}" ${d.col === firstDef.col ? 'selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label for="m-bq-common">${escapeHtml(t('applyToAllLabel'))}</label>
+          <input id="m-bq-common" type="text" value="180" placeholder="180">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button type="button" class="btn btn-sm" onclick="applyBatchQuotaAmount_(false)">${escapeHtml(t('applyAllBtn'))}</button>
+        <button type="button" class="btn btn-sm" onclick="applyBatchQuotaAmount_(true)">${escapeHtml(t('applyEmptyBtn'))}</button>
+      </div>
+      <div style="max-height:320px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;">
+        ${quotas.map(q => {
+          const curVal = (q.months && q.months[firstDef.idx] && q.months[firstDef.idx].val) || '';
+          return `
+            <div style="display:grid;grid-template-columns:70px 1fr 110px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);">
+              <strong>${escapeHtml(q.pis)}</strong>
+              <span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(q.nom)}</span>
+              <input type="text" class="bq-row-val" data-row="${q.rowNumber}" value="${escapeHtml(curVal)}" placeholder="0" style="margin:0;min-height:32px;padding:4px 8px;">
+            </div>`;
+        }).join('')}
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button type="submit" class="btn btn-primary">${escapeHtml(t('save'))}</button>
+      </div>
+    </form>`, true);
+}
+
+function onBatchQuotaColChange_() {
+  const sel = document.getElementById('m-bq-col');
+  if (!sel) return;
+  const opt = sel.options[sel.selectedIndex];
+  const mIdx = Number(opt && opt.getAttribute('data-idx'));
+  const quotas = (window.STATE.cache.treasury && window.STATE.cache.treasury.quotas) || [];
+  document.querySelectorAll('#modal-body .bq-row-val').forEach(inp => {
+    const rn = Number(inp.getAttribute('data-row'));
+    const q = quotas.find(x => x.rowNumber === rn);
+    inp.value = (q && q.months && q.months[mIdx] && q.months[mIdx].val) || '';
+  });
+}
+
+function applyBatchQuotaAmount_(onlyEmpty) {
+  const common = (document.getElementById('m-bq-common') || {}).value || '';
+  document.querySelectorAll('#modal-body .bq-row-val').forEach(inp => {
+    if (!onlyEmpty || String(inp.value || '').trim() === '') {
+      inp.value = common;
+    }
+  });
+}
+
+async function submitBatchQuotas_(yr) {
+  const colIndex = Number(document.getElementById('m-bq-col').value);
+  const entries = Array.from(document.querySelectorAll('#modal-body .bq-row-val')).map(inp => ({
+    rowNumber: Number(inp.getAttribute('data-row')),
+    value: inp.value
+  }));
+  setModalBusy(true);
+  try {
+    await callApi('updateQuotaColumnBatch', window.STATE.token, yr, colIndex, entries);
     closeModal();
     showToast(t('savedOk'), 'ok');
     loadTreasury(yr);

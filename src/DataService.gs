@@ -326,6 +326,29 @@ function updateQuotaCell(token, yearSuffix, rowNumber, colIndex, value) {
   return { ok: true, total: ingSheet.getRange(row, 17).getValue() };
 }
 
+function updateQuotaColumnBatch(token, yearSuffix, colIndex, entries) {
+  requireBoard_(token);
+  const yr = String(yearSuffix || '26');
+  const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+  if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
+  const col = Number(colIndex);
+  if (!col || col < 4 || col > 15) throw new Error('Columna de mes invàlida.');
+
+  let updated = 0;
+  (entries || []).forEach(ent => {
+    const row = Number(ent && ent.rowNumber);
+    if (!row || row < 3) return;
+    const raw = String(ent.value === undefined || ent.value === null ? '' : ent.value).trim();
+    const num = Number(raw.replace(',', '.'));
+    const cellVal = (raw !== '' && !isNaN(num)) ? num : raw;
+    ingSheet.getRange(row, col).setValue(cellVal);
+    ingSheet.getRange(row, 17).setFormula(`=SUM(D${row}:O${row})`);
+    updated++;
+  });
+  SpreadsheetApp.flush();
+  return { ok: true, updated };
+}
+
 function createQuotaYearSheet(token, yearSuffix) {
   requireBoard_(token);
   const yr = String(yearSuffix || '26').trim();

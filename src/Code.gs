@@ -42,6 +42,7 @@ function doPost(e) {
     createCorrentPagamentCertificat: createCorrentPagamentCertificat,
     getTreasuryData: getTreasuryData,
     updateQuotaCell: updateQuotaCell,
+    updateQuotaColumnBatch: updateQuotaColumnBatch,
     createQuotaYearSheet: createQuotaYearSheet,
     importCaixaBankCsvText: importCaixaBankCsvText,
     processPendingBankFolder: processPendingBankFolder,
