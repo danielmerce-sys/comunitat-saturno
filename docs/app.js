@@ -451,9 +451,22 @@ function renderDashboard_(res) {
   });
   const ySup = yIn - yOut;
 
-  // Última convocatòria i acta
-  const lastConv = (mt.convocatories || []).slice().sort((a, b) => b.name.localeCompare(a.name))[0];
-  const lastActa = (mt.actes || []).slice().sort((a, b) => b.name.localeCompare(a.name))[0];
+  // Última convocatòria i acta (prioritzant data YYYY-MM-DD i excloent annexos)
+  const pickLatestDoc = (arr) => {
+    const dated = (arr || []).filter(f => /^\d{4}-\d{2}/.test(f.name) && !/^an(n)?ex/i.test(f.name));
+    const pool = dated.length > 0 ? dated : (arr || []);
+    return pool.slice().sort((a, b) => {
+      const da = (a.name.match(/^(\d{4}-\d{2}-\d{2}|\d{4}-\d{2})/) || ['', ''])[1];
+      const db = (b.name.match(/^(\d{4}-\d{2}-\d{2}|\d{4}-\d{2})/) || ['', ''])[1];
+      if (db !== da) return db.localeCompare(da);
+      const aPdf = a.name.toLowerCase().endsWith('.pdf') ? 1 : 0;
+      const bPdf = b.name.toLowerCase().endsWith('.pdf') ? 1 : 0;
+      if (bPdf !== aPdf) return bPdf - aPdf;
+      return b.name.localeCompare(a.name);
+    })[0];
+  };
+  const lastConv = res.latestConvDoc || pickLatestDoc(mt.convocatories);
+  const lastActa = res.latestActaDoc || pickLatestDoc(mt.actes);
 
   // Obres actives
   const activeWorks = (wk.works || []).filter(w => !['Pagat', 'Finalitzat'].includes(w.estat));

@@ -70,11 +70,27 @@ function clearDriveCache(token) {
     `drv_${CONFIG.DRIVE_FOLDERS.BANCO}_0`,
     `drv_${CONFIG.DRIVE_FOLDERS.TAXES}_0`,
     `drv_${CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES}_0`,
+    `drv_${CONFIG.DRIVE_FOLDERS.REGLAMENT}_0`,
     `drv_${CONFIG.DRIVE_FOLDERS.REFORMES}_2`,
     `drv_${CONFIG.DRIVE_FOLDERS.ASSEGURANCA}_1`
   ];
   cache.removeAll(keys);
   return { ok: true };
+}
+
+function pickLatestMeetingDoc_(files) {
+  const dated = (files || []).filter(f => !f.isFolder && /^\d{4}-\d{2}/.test(f.name) && !/^an(n)?ex/i.test(f.name));
+  const pool = dated.length > 0 ? dated : (files || []).filter(f => !f.isFolder);
+  if (pool.length === 0) return null;
+  return pool.slice().sort((a, b) => {
+    const da = (a.name.match(/^(\d{4}-\d{2}-\d{2}|\d{4}-\d{2})/) || ['', ''])[1];
+    const db = (b.name.match(/^(\d{4}-\d{2}-\d{2}|\d{4}-\d{2})/) || ['', ''])[1];
+    if (db !== da) return db.localeCompare(da);
+    const aPdf = a.name.toLowerCase().endsWith('.pdf') ? 1 : 0;
+    const bPdf = b.name.toLowerCase().endsWith('.pdf') ? 1 : 0;
+    if (bPdf !== aPdf) return bPdf - aPdf;
+    return b.name.localeCompare(a.name);
+  })[0];
 }
 
 function getLatestBankBalance_() {
@@ -123,8 +139,12 @@ function getDashboardData(token) {
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
   const reunions = getStructuredReunions_();
   const latestActa = reunions.find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada') || reunions[0] || null;
-  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0);
-  const reglament = convFiles.find(f => !f.isFolder && /reglamen/i.test(f.name)) || null;
+  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0)
+    .filter(f => !f.isFolder && f.name !== '_Plantilles');
+  const latestConvDoc = pickLatestMeetingDoc_(convFiles.filter(f => f.name.toLowerCase().includes('convocat')));
+  const latestActaDoc = pickLatestMeetingDoc_(convFiles.filter(f => f.name.toLowerCase().includes('acta')));
+  const reglamentFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.REGLAMENT, 0);
+  const reglament = reglamentFiles.find(f => !f.isFolder) || null;
 
   return {
     ok: true,
@@ -134,6 +154,8 @@ function getDashboardData(token) {
     topics: topics.slice(0, 5),
     comunicats: comunicats.slice(0, 5),
     reglament,
+    latestConvDoc,
+    latestActaDoc,
     latestActa: latestActa ? {
       idReunio: latestActa.idReunio,
       data: latestActa.data,
@@ -476,12 +498,14 @@ function getMeetingsData(token) {
       }));
   }
 
+  const reglamentFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.REGLAMENT, 0).filter(f => !f.isFolder);
+
   return {
     ok: true,
     isBoard: session.isBoard,
     convocatories: convFiles.filter(f => f.name.toLowerCase().includes('convocat')),
     actes: convFiles.filter(f => f.name.toLowerCase().includes('acta')),
-    altresDocs: convFiles.filter(f => !f.name.toLowerCase().includes('convocat') && !f.name.toLowerCase().includes('acta')),
+    altresDocs: convFiles.filter(f => !f.name.toLowerCase().includes('convocat') && !f.name.toLowerCase().includes('acta')).concat(reglamentFiles),
     comunicats,
     topics,
     reunions,

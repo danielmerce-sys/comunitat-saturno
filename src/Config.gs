@@ -18,6 +18,7 @@ const CONFIG = {
     CONVOCATORIES_ACTES: '1xwkmxagi5cx6GPHt6ZbvyitkE5GZGX7q',
     NETEJA: '1faeZbs9OA9r_D-Uy2_WirqF7dx_OOVQG',
     REFORMES: '1-1sezIzolsKZlQeM6KshJExmMDXRLbk1',
+    REGLAMENT: '1h8euiHq9wBvKnzmIqv41dnCwh5BqHRI_',
     TAXES: '1BjvzGzaZZoKJJaWfdCyQwYilDIECfhVW'
   },
 
