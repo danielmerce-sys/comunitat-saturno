@@ -2582,16 +2582,36 @@ function renderServices_(res) {
     }
     return escapeHtml(c.valor);
   };
-  const renderConfigList = (sec) => res.configItems
-    .filter(c => c.seccio === sec)
-    .map(c => `
-      <tr>
-        <td style="font-weight:600;width:34%;">${escapeHtml(labelMap[c.clau] || c.clau)}</td>
+  const savedOrder = Array.isArray(res.order) ? res.order : [];
+
+  const renderConfigList = (sec) => {
+    const items = res.configItems.filter(c => c.seccio === sec);
+    if (savedOrder.length > 0) {
+      items.sort((a, b) => {
+        const ia = savedOrder.indexOf(`field:${sec}:${a.clau}`);
+        const ib = savedOrder.indexOf(`field:${sec}:${b.clau}`);
+        if (ia === -1 && ib === -1) return 0;
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      });
+    }
+    return items.map((c, idx) => {
+      const fKey = `field:${sec}:${c.clau}`;
+      const rowHandle = res.isBoard ? `<span class="md-drag-handle md-field-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
+      return `
+      <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
+        <td style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(labelMap[c.clau] || c.clau)}</td>
         <td>${renderConfigVal(c)}</td>
         <td style="color:var(--muted);font-size:12px;">${escapeHtml(c.notes)}</td>
-        ${res.isBoard ? `<td style="text-align:right;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditService(${c.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button></td>` : ''}
-      </tr>
-    `).join('');
+        ${res.isBoard ? `<td style="text-align:right;white-space:nowrap;">
+          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
+          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
+          <button type="button" class="btn btn-sm btn-icon" onclick="modalEditService(${c.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>
+        </td>` : ''}
+      </tr>`;
+    }).join('');
+  };
 
   const isNetOrAsseg = (s) => /^(neteja|limpieza|asseguran[cç]a|seguro)\b/i.test(String(s || '').trim());
   const provIcon = (s) => {
@@ -2667,7 +2687,6 @@ function renderServices_(res) {
       </details>`
   });
 
-  const savedOrder = Array.isArray(res.order) ? res.order : [];
   if (savedOrder.length > 0) {
     serviceCards.sort((a, b) => {
       const ia = savedOrder.indexOf(a.key);
@@ -2698,28 +2717,63 @@ function renderServices_(res) {
   }
 }
 
+function persistServicesOrder_() {
+  const list = document.getElementById('services-list');
+  if (!list) return;
+  const cardOrder = Array.from(list.querySelectorAll('.md-accordion')).map(el => el.getAttribute('data-srv-key')).filter(Boolean);
+  const fieldOrder = Array.from(list.querySelectorAll('tr[data-field-key]')).map(el => el.getAttribute('data-field-key')).filter(Boolean);
+  const order = cardOrder.concat(fieldOrder);
+  if (window.STATE.cache.services) {
+    window.STATE.cache.services.order = order;
+    saveDataCache_();
+  }
+  callApi('saveServicesOrder', window.STATE.token, order).catch(() => {});
+}
+
+function updateServiceFieldArrows_(tbody) {
+  if (!tbody) return;
+  const rows = Array.from(tbody.querySelectorAll('tr[data-field-key]'));
+  rows.forEach((tr, i) => {
+    const up = tr.querySelector('button[aria-label="↑"]');
+    const down = tr.querySelector('button[aria-label="↓"]');
+    if (up) up.disabled = (i === 0);
+    if (down) down.disabled = (i === rows.length - 1);
+  });
+}
+
+function moveServiceField(btn, dir) {
+  const tr = btn && btn.closest ? btn.closest('tr[data-field-key]') : null;
+  const tbody = tr && tr.parentElement;
+  if (!tr || !tbody) return;
+  if (dir < 0 && tr.previousElementSibling) {
+    tbody.insertBefore(tr, tr.previousElementSibling);
+  } else if (dir > 0 && tr.nextElementSibling) {
+    tbody.insertBefore(tr.nextElementSibling, tr);
+  } else {
+    return;
+  }
+  updateServiceFieldArrows_(tbody);
+  persistServicesOrder_();
+}
+
 function initServicesDragDrop_() {
   const list = document.getElementById('services-list');
   if (!list) return;
   let dragEl = null;
+  let dragRow = null;
   let touchTarget = null;
   let touchAfter = false;
 
   const clearIndicators = () => {
     list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
   };
-
-  const persistOrder = () => {
-    const order = Array.from(list.querySelectorAll('.md-accordion')).map(el => el.getAttribute('data-srv-key')).filter(Boolean);
-    if (window.STATE.cache.services) {
-      window.STATE.cache.services.order = order;
-      saveDataCache_();
-    }
-    callApi('saveServicesOrder', window.STATE.token, order).catch(() => {});
+  const clearRowIndicators = () => {
+    list.querySelectorAll('tr[data-field-key]').forEach(el => el.classList.remove('drag-row-over-top', 'drag-row-over-bottom'));
   };
 
   list.querySelectorAll('.md-accordion').forEach(item => {
     item.addEventListener('dragstart', e => {
+      if (e.target && e.target.closest && e.target.closest('tr[data-field-key]')) return;
       dragEl = item;
       item.classList.add('dragging');
       if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
@@ -2730,8 +2784,8 @@ function initServicesDragDrop_() {
       dragEl = null;
     });
     item.addEventListener('dragover', e => {
-      e.preventDefault();
       if (!dragEl || dragEl === item) return;
+      e.preventDefault();
       clearIndicators();
       const rect = item.getBoundingClientRect();
       const after = (e.clientY - rect.top) > rect.height / 2;
@@ -2741,16 +2795,16 @@ function initServicesDragDrop_() {
       item.classList.remove('drag-over-top', 'drag-over-bottom');
     });
     item.addEventListener('drop', e => {
+      if (!dragEl || dragEl === item) return;
       e.preventDefault();
       clearIndicators();
-      if (!dragEl || dragEl === item) return;
       const rect = item.getBoundingClientRect();
       const after = (e.clientY - rect.top) > rect.height / 2;
       list.insertBefore(dragEl, after ? item.nextSibling : item);
-      persistOrder();
+      persistServicesOrder_();
     });
 
-    const handle = item.querySelector('.md-drag-handle');
+    const handle = item.querySelector('.md-accordion-summary .md-drag-handle');
     if (handle) {
       handle.addEventListener('touchstart', () => {
         dragEl = item;
@@ -2778,7 +2832,7 @@ function initServicesDragDrop_() {
         if (!dragEl) return;
         if (touchTarget && touchTarget !== dragEl) {
           list.insertBefore(dragEl, touchAfter ? touchTarget.nextSibling : touchTarget);
-          persistOrder();
+          persistServicesOrder_();
         }
         dragEl.classList.remove('dragging');
         clearIndicators();
@@ -2786,6 +2840,47 @@ function initServicesDragDrop_() {
         touchTarget = null;
       });
     }
+  });
+
+  // Drag & drop de camps dins Neteja / Assegurança
+  list.querySelectorAll('tr[data-field-key]').forEach(row => {
+    row.addEventListener('dragstart', e => {
+      e.stopPropagation();
+      dragRow = row;
+      row.classList.add('dragging-row');
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    row.addEventListener('dragend', e => {
+      e.stopPropagation();
+      row.classList.remove('dragging-row');
+      clearRowIndicators();
+      dragRow = null;
+    });
+    row.addEventListener('dragover', e => {
+      if (!dragRow || dragRow === row || dragRow.parentElement !== row.parentElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearRowIndicators();
+      const rect = row.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      row.classList.add(after ? 'drag-row-over-bottom' : 'drag-row-over-top');
+    });
+    row.addEventListener('dragleave', e => {
+      e.stopPropagation();
+      row.classList.remove('drag-row-over-top', 'drag-row-over-bottom');
+    });
+    row.addEventListener('drop', e => {
+      if (!dragRow || dragRow === row || dragRow.parentElement !== row.parentElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearRowIndicators();
+      const rect = row.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      const tbody = row.parentElement;
+      tbody.insertBefore(dragRow, after ? row.nextSibling : row);
+      updateServiceFieldArrows_(tbody);
+      persistServicesOrder_();
+    });
   });
 }
 

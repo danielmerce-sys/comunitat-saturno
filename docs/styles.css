@@ -767,6 +767,10 @@ tr.row-highlight td { font-weight: 600; }
   .nav-btn { scroll-snap-align: start; }
 }
 
+tr.dragging-row { opacity: 0.45; }
+tr.drag-row-over-top td { box-shadow: inset 0 2px 0 0 var(--primary); }
+tr.drag-row-over-bottom td { box-shadow: inset 0 -2px 0 0 var(--primary); }
+
 @media print {
   .topbar, .sidebar, .toolbar-actions, .filter-pills, .btn, .alerts-card, .pin-banner, .modal-backdrop, .toast {
     display: none !important;
