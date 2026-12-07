@@ -1741,23 +1741,36 @@ function renderMeetings_(res) {
           ${res.isBoard ? `<button type="button" class="btn btn-primary" onclick="modalNewMeeting()">${icon('plus')} ${escapeHtml(t('newConvocatoria'))}</button>` : ''}
         </div>`;
     } else {
-      tabHtml = convocatoriesList.map((r, idx) => renderMeetingCard(r, idx, convocatoriesList.length, false)).join('');
+      const convBar = res.isBoard ? `
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">${escapeHtml(t('tabConvocatories'))} (${convocatoriesList.length})</h3>
+          <button type="button" class="btn btn-sm btn-primary" onclick="modalNewMeeting()">${icon('plus')} ${escapeHtml(t('newConvocatoria'))}</button>
+        </div>` : '';
+      tabHtml = convBar + convocatoriesList.map((r, idx) => renderMeetingCard(r, idx, convocatoriesList.length, false)).join('');
     }
   } else if (tab === 'ACTES') {
-    const summaryHtml = gTotal > 0 ? `
+    const boardActesActions = res.isBoard ? `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;${gTotal > 0 ? 'margin-top:12px;' : ''}">
+        <button type="button" class="btn btn-sm" onclick="modalImportActaFromDrive()">${icon('download')} ${escapeHtml(t('importActaBtn'))}</button>
+        ${res.hasCustomOrder ? `<button type="button" class="btn btn-sm" onclick="resetMeetingsOrder()">${icon('refresh')} ${escapeHtml(t('resetMeetingsOrder'))}</button>` : ''}
+      </div>` : '';
+    const summaryHtml = (gTotal > 0 || res.isBoard) ? `
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-          <div>
-            <div style="font-weight:700;font-size:15px;">${escapeHtml(t('globalCompliance'))}</div>
-            <div style="font-size:13px;color:var(--muted);">${gFets} / ${gTotal} (${gPct}%)</div>
+        ${gTotal > 0 ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <div style="font-weight:700;font-size:15px;">${escapeHtml(t('globalCompliance'))}</div>
+              <div style="font-size:13px;color:var(--muted);">${gFets} / ${gTotal} (${gPct}%)</div>
+            </div>
+            <div class="filter-pills" style="margin:0;">
+              <button type="button" class="pill-btn ${compFilter === 'ALL' ? 'active' : ''}" onclick="setComplianceFilter('ALL')">${escapeHtml(t('allStatuses'))}</button>
+              <button type="button" class="pill-btn ${compFilter === 'PENDING' ? 'active' : ''}" onclick="setComplianceFilter('PENDING')">${escapeHtml(t('pendingLabel'))} (${gTotal - gFets})</button>
+              <button type="button" class="pill-btn ${compFilter === 'DONE' ? 'active' : ''}" onclick="setComplianceFilter('DONE')">${escapeHtml(t('doneLabel'))} (${gFets})</button>
+            </div>
           </div>
-          <div class="filter-pills" style="margin:0;">
-            <button type="button" class="pill-btn ${compFilter === 'ALL' ? 'active' : ''}" onclick="setComplianceFilter('ALL')">${escapeHtml(t('allStatuses'))}</button>
-            <button type="button" class="pill-btn ${compFilter === 'PENDING' ? 'active' : ''}" onclick="setComplianceFilter('PENDING')">${escapeHtml(t('pendingLabel'))} (${gTotal - gFets})</button>
-            <button type="button" class="pill-btn ${compFilter === 'DONE' ? 'active' : ''}" onclick="setComplianceFilter('DONE')">${escapeHtml(t('doneLabel'))} (${gFets})</button>
-          </div>
-        </div>
-        <div class="progress-track" style="height:10px;"><div class="progress-fill ${gPct === 100 ? 'is-complete' : ''}" style="width:${gPct}%;"></div></div>
+          <div class="progress-track" style="height:10px;"><div class="progress-fill ${gPct === 100 ? 'is-complete' : ''}" style="width:${gPct}%;"></div></div>
+        ` : ''}
+        ${boardActesActions}
       </div>` : '';
 
     if (actesList.length === 0) {
@@ -1779,13 +1792,6 @@ function renderMeetings_(res) {
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navMeetings'))}
-    ${res.isBoard ? `
-      <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-        <button type="button" class="btn btn-primary" onclick="modalNewMeeting()">${icon('plus')} ${escapeHtml(t('newConvocatoria'))}</button>
-        <button type="button" class="btn" onclick="modalImportActaFromDrive()">${icon('download')} ${escapeHtml(t('importActaBtn'))}</button>
-        <button type="button" class="btn" onclick="modalNewTopic()">${icon('plus')} ${escapeHtml(t('proposeTopic'))}</button>
-        ${res.hasCustomOrder && tab === 'ACTES' ? `<button type="button" class="btn" onclick="resetMeetingsOrder()">${icon('refresh')} ${escapeHtml(t('resetMeetingsOrder'))}</button>` : ''}
-      </div>` : ''}
     <div class="filter-pills" role="tablist" aria-label="${escapeHtml(t('navMeetings'))}">
       <button type="button" role="tab" aria-selected="${tab === 'TOPICS'}" class="pill-btn ${tab === 'TOPICS' ? 'active' : ''}" onclick="switchMeetingsTab('TOPICS')">1. ${escapeHtml(t('tabTopics'))} (${openTopicsCount})</button>
       <button type="button" role="tab" aria-selected="${tab === 'CONVOCATORIES'}" class="pill-btn ${tab === 'CONVOCATORIES' ? 'active' : ''}" onclick="switchMeetingsTab('CONVOCATORIES')">2. ${escapeHtml(t('tabConvocatories'))} (${convocatoriesList.length})</button>
