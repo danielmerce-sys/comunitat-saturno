@@ -3501,9 +3501,19 @@ function renderAdmin_(res) {
     ${res.owners.map(o => {
       const isAct = String(o.actiu || 'Sí').toLowerCase() !== 'no';
       const r = o.resident || {};
+      const oName = `${o.nom || ''} ${o.cognoms || ''}`.trim().toLowerCase();
+      const oEmail = (o.correu || '').trim().toLowerCase();
+      const oTel = (o.telefon || '').replace(/\s+/g, '');
       const rName = `${r.nom || ''} ${r.cognoms || ''}`.trim();
-      const rHtml = (rName || r.telefon || r.correu)
-        ? `<div>${rName ? `<strong>${escapeHtml(rName)}</strong>` : ''}${r.telefon ? `<div><a href="tel:${escapeHtml(r.telefon.replace(/\s+/g, ''))}">${escapeHtml(r.telefon)}</a></div>` : ''}${r.correu ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(r.correu)}</div>` : ''}</div>`
+      const rEmail = (r.correu || '').trim().toLowerCase();
+      const rTel = (r.telefon || '').replace(/\s+/g, '');
+      const isSameAsOwner = Boolean(
+        (rName && oName && rName.toLowerCase() === oName) ||
+        (rEmail && oEmail && rEmail === oEmail) ||
+        (rTel && oTel && rTel === oTel)
+      );
+      const rHtml = (!isSameAsOwner && (rName || r.telefon || r.correu))
+        ? `<div>${rName ? `<strong>${escapeHtml(rName)}</strong>` : ''}${r.telefon ? `<div><a href="tel:${escapeHtml(rTel)}">${escapeHtml(r.telefon)}</a></div>` : ''}${r.correu ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(r.correu)}</div>` : ''}</div>`
         : '—';
       return `<tr><td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(o.pis)}</strong></td><td data-label="${escapeHtml(t('name'))}">${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td data-label="${escapeHtml(t('email'))}">${escapeHtml(o.correu)}</td><td data-label="${escapeHtml(t('phone'))}">${o.telefon ? `<a href="tel:${escapeHtml(o.telefon.replace(/\s+/g, ''))}">${escapeHtml(o.telefon)}</a>` : '—'}</td><td data-label="${escapeHtml(t('residentCol'))}">${rHtml}</td><td data-label="${escapeHtml(t('colRole'))}"><select aria-label="Rol ${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td data-label="PIN">${o.hasPin ? icon('check-circle') : '—'}</td><td data-label="${escapeHtml(t('activeUserLabel'))}"><span class="badge ${isAct ? 'badge-ok' : 'badge-danger'}">${escapeHtml(tVal(isAct ? 'Sí' : 'No'))}</span></td><td data-label="" style="white-space:nowrap;display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditOwner(${o.rowNumber})" aria-label="${escapeHtml(t('editOwnerTitle'))}">${icon('edit')}</button><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">${icon('lock')} ${t('setPinBtn')}</button></td></tr>`;
     }).join('')}
