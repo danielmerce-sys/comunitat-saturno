@@ -1716,19 +1716,20 @@ function renderMeetings_(res) {
 
   let tabHtml = '';
   if (tab === 'TOPICS') {
+    const topicsList = res.topics || [];
     tabHtml = `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h3 style="margin:0;">${escapeHtml(t('tabTopics'))} (${(res.topics || []).length})</h3>
+          <h3 style="margin:0;">${escapeHtml(t('tabTopics'))} (${topicsList.length})</h3>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-primary" onclick="modalNewTopic()">${icon('plus')} ${escapeHtml(t('proposeTopic'))}</button>
-            ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="modalNewMeeting()">${icon('meetings')} ${escapeHtml(t('newConvocatoria'))}</button>` : ''}
+            <button type="button" class="btn btn-sm" onclick="modalNewTopic()">${icon('plus')} ${escapeHtml(t('proposeTopic'))}</button>
+            ${res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" onclick="createConvFromSelectedTopics()">${icon('meetings')} ${escapeHtml(t('createConvFromTopics'))}</button>` : ''}
           </div>
         </div>
         <div class="table-wrap" style="margin-top:10px;">
           <table>
-            <thead><tr><th>${escapeHtml(t('colTitle'))}</th><th>${escapeHtml(t('colProposedBy'))}</th><th>${escapeHtml(t('colPriority'))}</th><th>${escapeHtml(t('colStatus'))}</th>${res.isBoard ? `<th>${escapeHtml(t('colActions'))}</th>` : ''}</tr></thead>
-            <tbody>${(res.topics || []).length === 0 ? `<tr><td colspan="${res.isBoard ? 5 : 4}" class="empty-state">—</td></tr>` : (res.topics || []).map(tp => `<tr><td><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td>${escapeHtml(tp.proposatPer)}</td><td>${escapeHtml(tVal(tp.prioritat))}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td>${res.isBoard ? `<td style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody>
+            <thead><tr>${res.isBoard ? `<th style="width:32px;"></th>` : ''}<th>${escapeHtml(t('colTitle'))}</th><th>${escapeHtml(t('colProposedBy'))}</th><th>${escapeHtml(t('colPriority'))}</th><th>${escapeHtml(t('colStatus'))}</th>${res.isBoard ? `<th>${escapeHtml(t('colActions'))}</th>` : ''}</tr></thead>
+            <tbody>${topicsList.length === 0 ? `<tr><td colspan="${res.isBoard ? 6 : 4}" class="empty-state">—</td></tr>` : topicsList.map(tp => `<tr>${res.isBoard ? `<td><input type="checkbox" class="mt-topic-select-cb" value="${escapeHtml(tp.id)}" ${tp.estat === 'Obert' ? 'checked' : ''} ${tp.estat === 'Resolt' ? 'disabled' : ''} aria-label="${escapeHtml(tp.titol)}"></td>` : ''}<td><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td>${escapeHtml(tp.proposatPer)}</td><td>${escapeHtml(tVal(tp.prioritat))}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td>${res.isBoard ? `<td style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody>
           </table>
         </div>
       </div>`;
@@ -2105,10 +2106,16 @@ async function submitEditPoint(idReunio, idPunt) {
   }
 }
 
-function modalNewMeeting() {
+function createConvFromSelectedTopics() {
+  const ids = Array.from(document.querySelectorAll('.mt-topic-select-cb:checked')).map(cb => cb.value);
+  modalNewMeeting(ids);
+}
+
+function modalNewMeeting(preselectedIds) {
   const today = new Date().toISOString().slice(0, 10);
   const mt = window.STATE.cache.meetings || {};
-  const openTopics = (mt.topics || []).filter(tp => tp.estat === 'Obert');
+  const availableTopics = (mt.topics || []).filter(tp => tp.estat !== 'Resolt');
+  const hasExplicit = Array.isArray(preselectedIds);
   openModal(t('newConvocatoria'), `
     <form onsubmit="event.preventDefault(); submitNewMeeting();">
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
@@ -2117,14 +2124,17 @@ function modalNewMeeting() {
         <div><label for="m-mt-hora">${escapeHtml(t('hourLabel'))}</label><input id="m-mt-hora" value="19:00h"></div>
         <div><label for="m-mt-lloc">${escapeHtml(t('placeLabel'))}</label><input id="m-mt-lloc" value="Vestíbul / Escala"></div>
       </div>
-      ${openTopics.length > 0 ? `
+      ${availableTopics.length > 0 ? `
         <div style="margin:6px 0 12px;">
           <label>${escapeHtml(t('importOpenTopics'))}</label>
-          ${openTopics.map(tp => `
-            <label class="check-row">
-              <input type="checkbox" class="m-mt-topic-cb" value="${escapeHtml(tp.id)}" data-title="${escapeHtml(tp.titol)}" data-desc="${escapeHtml(tp.detall)}" checked>
-              <span>${escapeHtml(tp.titol)}</span>
-            </label>`).join('')}
+          ${availableTopics.map(tp => {
+            const checked = hasExplicit ? preselectedIds.includes(tp.id) : tp.estat === 'Obert';
+            return `
+              <label class="check-row">
+                <input type="checkbox" class="m-mt-topic-cb" value="${escapeHtml(tp.id)}" data-title="${escapeHtml(tp.titol)}" data-desc="${escapeHtml(tp.detall)}" ${checked ? 'checked' : ''}>
+                <span>${escapeHtml(tp.titol)} <span style="font-size:11px;color:var(--muted);">(${escapeHtml(tVal(tp.estat))})</span></span>
+              </label>`;
+          }).join('')}
         </div>` : ''}
       <label for="m-mt-ordre">${escapeHtml(t('agendaLabel'))}</label>
       <textarea id="m-mt-ordre" rows="4">Lectura i aprovació de l'acta anterior\nEstat de comptes i tresoreria\nPrecs i preguntes</textarea>
