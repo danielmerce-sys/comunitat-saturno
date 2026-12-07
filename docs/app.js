@@ -1748,8 +1748,8 @@ function renderMeetings_(res) {
               </div>` : ''}
             <span class="badge">${allPunts.length} ${escapeHtml(t('pointsCount'))}</span>
             ${res.isBoard && listLen > 1 ? `
-              <button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); moveMeeting('${escapeHtml(r.idReunio)}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
-              <button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); moveMeeting('${escapeHtml(r.idReunio)}', 1)" ${idx === listLen - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
+              <button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); moveMeeting('${escapeHtml(r.idReunio)}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Moure amunt">${icon('chevron-up')}</button>
+              <button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); moveMeeting('${escapeHtml(r.idReunio)}', 1)" ${idx === listLen - 1 ? 'disabled' : ''} aria-label="Moure avall">${icon('chevron-down')}</button>
             ` : ''}
             <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
           </div>
