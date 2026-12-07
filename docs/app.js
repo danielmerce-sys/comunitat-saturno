@@ -3168,25 +3168,22 @@ function renderServices_(res) {
   allItems.forEach(c => {
     if (c.seccio && !secNames.includes(c.seccio)) secNames.push(c.seccio);
   });
-  if (!secNames.includes('Neteja')) secNames.push('Neteja');
-  if (!secNames.includes('Assegurança')) secNames.push('Assegurança');
 
   const serviceCards = secNames.map(sec => {
-    const isCore = (sec === 'Neteja' || sec === 'Assegurança');
     const isIns = (sec === 'Assegurança');
     const cardKey = 'sec:' + sec;
-    const extraDocs = isIns ? `
+    const extraDocs = isIns && (res.assegurancaFiles || []).some(f => !f.isFolder) ? `
       <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
       <div class="doc-list" style="margin-bottom:0;">${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<a class="doc-link" href="${f.url}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>` : '';
     return {
       key: cardKey,
       html: `
-        <details class="card md-accordion" ${isCore ? 'open' : ''} data-srv-key="${escapeHtml(cardKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
+        <details class="card md-accordion" data-srv-key="${escapeHtml(cardKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
           <summary class="md-accordion-summary">
             <span class="md-accordion-title">${dragHandle}${secIcon(sec)} ${escapeHtml(secTitle(sec))}</span>
             <span class="md-accordion-right">
               ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, '${escapeHtml(sec)}')">${icon('plus')} ${t('addField')}</button>` : ''}
-              ${res.isBoard && !isCore ? `<button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); deleteServiceSection('${escapeHtml(sec)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
+              ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); deleteServiceSection('${escapeHtml(sec)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
               <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
             </span>
           </summary>
