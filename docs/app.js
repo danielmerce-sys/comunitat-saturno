@@ -36,12 +36,19 @@ function icon(name, cls = '') {
 
 function formatShortDate_(val) {
   if (!val) return '';
-  const d = new Date(val);
+  const s = String(val).trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const dmy = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (dmy) return s;
+  const d = new Date(s);
   if (!isNaN(d.getTime())) {
-    const loc = (window.STATE && window.STATE.lang === 'es') ? 'es-ES' : 'ca-ES';
-    return d.toLocaleDateString(loc, { day: '2-digit', month: 'short', year: 'numeric' });
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
   }
-  return String(val);
+  return s;
 }
 
 function applyTheme(theme) {
@@ -1236,7 +1243,7 @@ function renderMeetings_(res) {
           <details class="card md-accordion" ${idx === 0 ? 'open' : ''}>
             <summary class="md-accordion-summary">
               <div class="md-accordion-title">
-                <span>📝 ${escapeHtml(r.data)} · ${escapeHtml(r.tipus)}</span>
+                <span>📝 ${escapeHtml(formatShortDate_(r.data))} · ${escapeHtml(r.tipus)}</span>
                 ${meetingStatusBadge_(r.estat)}
               </div>
               <div class="md-accordion-right">
@@ -1286,8 +1293,8 @@ function renderMeetings_(res) {
                     ${pt.detallAcord ? `<div class="point-card-desc"><strong>${escapeHtml(t('agreementDetailLabel'))}:</strong> ${escapeHtml(pt.detallAcord)}</div>` : ''}
                     <div class="point-card-meta">
                       ${pt.responsable ? `<span>👤 ${escapeHtml(pt.responsable)}</span>` : ''}
-                      ${pt.dataLimit ? `<span>📅 ${escapeHtml(pt.dataLimit)}</span>` : ''}
-                      ${pt.dataCompliment ? `<span>✅ ${escapeHtml(pt.dataCompliment)}</span>` : ''}
+                      ${pt.dataLimit ? `<span>📅 ${escapeHtml(formatShortDate_(pt.dataLimit))}</span>` : ''}
+                      ${pt.dataCompliment ? `<span>✅ ${escapeHtml(formatShortDate_(pt.dataCompliment))}</span>` : ''}
                     </div>
                     <div class="point-card-actions">
                       ${res.isBoard && isApprovedActa && pt.decisio === 'Aprovat' && pt.requereixActuacio ? `
@@ -1341,15 +1348,15 @@ function renderMeetings_(res) {
                 <div class="point-card-header">
                   <div>
                     <div class="point-card-title">${escapeHtml(pt.titol)}</div>
-                    <div style="font-size:12px;color:var(--muted);">Acta ${escapeHtml(pt.reunioData)} · ${escapeHtml(pt.reunioTipus)}</div>
+                    <div style="font-size:12px;color:var(--muted);">Acta ${escapeHtml(formatShortDate_(pt.reunioData))} · ${escapeHtml(pt.reunioTipus)}</div>
                   </div>
                   ${execBadge_(pt.estatExecucio)}
                 </div>
                 ${pt.detallAcord ? `<div class="point-card-desc">${escapeHtml(pt.detallAcord)}</div>` : ''}
                 <div class="point-card-meta">
                   ${pt.responsable ? `<span>👤 ${escapeHtml(pt.responsable)}</span>` : ''}
-                  ${pt.dataLimit ? `<span>📅 ${escapeHtml(pt.dataLimit)}</span>` : ''}
-                  ${pt.dataCompliment ? `<span>✅ ${escapeHtml(pt.dataCompliment)}</span>` : ''}
+                  ${pt.dataLimit ? `<span>📅 ${escapeHtml(formatShortDate_(pt.dataLimit))}</span>` : ''}
+                  ${pt.dataCompliment ? `<span>✅ ${escapeHtml(formatShortDate_(pt.dataCompliment))}</span>` : ''}
                 </div>
                 <div class="point-card-actions">
                   ${res.isBoard ? `

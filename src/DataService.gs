@@ -365,6 +365,19 @@ function updateBankMovement(token, idHash, categoria, estat, referencia) {
 
 // ---------- MÒDUL 4: REUNIONS I ACTES ----------
 
+function formatSheetDate_(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, 'Europe/Madrid', 'yyyy-MM-dd');
+  }
+  const s = String(val).trim();
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s/i.test(s)) {
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return Utilities.formatDate(d, 'Europe/Madrid', 'yyyy-MM-dd');
+  }
+  return s;
+}
+
 function getEntityDocumentsList_() {
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.ACTUACIONS_DOCS);
   if (!sheet || sheet.getLastRow() < 2) return [];
@@ -381,7 +394,7 @@ function getEntityDocumentsList_() {
       driveFileId: String(r[5] || ''),
       url: String(r[6] || ''),
       idMovimentBanc: String(r[7] || ''),
-      dataAlta: String(r[8] || ''),
+      dataAlta: formatSheetDate_(r[8]),
       pujatPer: String(r[9] || '')
     }));
 }
@@ -410,8 +423,8 @@ function getStructuredReunions_() {
         requereixActuacio: String(r[8] || 'Sí') !== 'No',
         estatExecucio: String(r[9] || 'No fet'),
         responsable: String(r[10] || ''),
-        dataLimit: String(r[11] || ''),
-        dataCompliment: String(r[12] || ''),
+        dataLimit: formatSheetDate_(r[11]),
+        dataCompliment: formatSheetDate_(r[12]),
         idActuacioObra: String(r[13] || ''),
         notesSeguiment: String(r[14] || '')
       }));
