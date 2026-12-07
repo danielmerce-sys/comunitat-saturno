@@ -1208,7 +1208,81 @@ function saveServicesOrder(token, order) {
   requireBoard_(token);
   const clean = Array.isArray(order) ? order.map(x => String(x || '')).filter(Boolean) : [];
   PropertiesService.getScriptProperties().setProperty('SERVEIS_ORDER', JSON.stringify(clean));
+  syncServicesSheetsOrder_(clean);
   return { ok: true };
+}
+
+function syncServicesSheetsOrder_(order) {
+  const clean = Array.isArray(order) ? order : [];
+
+  // 1. Agrupar per Seccio i ordenar camps dins Asseguranca_Neteja
+  const servSheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
+  if (servSheet && servSheet.getLastRow() >= 2) {
+    const numRows = servSheet.getLastRow() - 1;
+    const vals = servSheet.getRange(2, 1, numRows, 4).getValues()
+      .filter(r => String(r[0] || '').trim() || String(r[1] || '').trim());
+    if (vals.length > 0) {
+      const secOrder = [];
+      vals.forEach(r => {
+        const s = String(r[0] || '').trim();
+        if (s && !secOrder.includes(s)) secOrder.push(s);
+      });
+      secOrder.sort((a, b) => {
+        const ia = clean.indexOf('sec:' + a);
+        const ib = clean.indexOf('sec:' + b);
+        if (ia === -1 && ib === -1) return 0;
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      });
+      vals.sort((a, b) => {
+        const sa = String(a[0] || '').trim();
+        const sb = String(b[0] || '').trim();
+        if (sa !== sb) return secOrder.indexOf(sa) - secOrder.indexOf(sb);
+        const ka = 'field:' + sa + ':' + String(a[1] || '').trim();
+        const kb = 'field:' + sb + ':' + String(b[1] || '').trim();
+        const ia = clean.indexOf(ka);
+        const ib = clean.indexOf(kb);
+        if (ia === -1 && ib === -1) return 0;
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      });
+      servSheet.getRange(2, 1, numRows, 4).clearContent();
+      servSheet.getRange(2, 1, vals.length, 4).setValues(vals);
+    }
+  }
+
+  // 2. Ordenar files dins Proveïdors segons l'ordre de targetes
+  const provSheet = getSheetByTrimmedName(CONFIG.SHEETS.PROVEIDORS);
+  if (provSheet && provSheet.getLastRow() >= 2) {
+    const provLastRow = Math.min(provSheet.getLastRow(), 60);
+    const provLastCol = Math.max(6, Math.min(provSheet.getLastColumn(), 10));
+    const allVals = provSheet.getRange(1, 1, provLastRow, provLastCol).getValues();
+    const layout = detectProviderLayout_(allVals);
+    const startRow = layout.startIdx + 1; // 1-based
+    const dataCount = provLastRow - layout.startIdx;
+    if (dataCount > 1) {
+      const dataRows = allVals.slice(layout.startIdx).filter(r =>
+        String(r[layout.serveiCol] || '').trim() || String(r[layout.nomCol] || '').trim()
+      );
+      if (dataRows.length > 1) {
+        dataRows.sort((a, b) => {
+          const ka = 'prov:' + String(a[layout.serveiCol] || '').trim().toLowerCase();
+          const kb = 'prov:' + String(b[layout.serveiCol] || '').trim().toLowerCase();
+          const ia = clean.indexOf(ka);
+          const ib = clean.indexOf(kb);
+          if (ia === -1 && ib === -1) return 0;
+          if (ia === -1) return 1;
+          if (ib === -1) return -1;
+          return ia - ib;
+        });
+        provSheet.getRange(startRow, 1, dataCount, provLastCol).clearContent();
+        provSheet.getRange(startRow, 1, dataRows.length, provLastCol).setValues(dataRows);
+      }
+    }
+  }
+  SpreadsheetApp.flush();
 }
 
 function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, deleteRow) {
@@ -1228,6 +1302,10 @@ function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, de
   } else {
     sheet.appendRow([String(seccio || 'Neteja').trim(), String(clau || '').trim(), String(valor || ''), String(notes || '')]);
   }
+  try {
+    const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
+    syncServicesSheetsOrder_(rawOrder ? JSON.parse(rawOrder) : []);
+  } catch (e) {}
   return { ok: true };
 }
 

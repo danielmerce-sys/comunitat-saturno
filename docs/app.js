@@ -2630,26 +2630,53 @@ function renderServices_(res) {
   const serviceCards = (res.proveidors || [])
     .map((p, idx) => ({ p, idx }))
     .filter(({ p }) => !isNetOrAsseg(p.servei))
-    .map(({ p, idx }) => ({
-      key: 'prov:' + String(p.servei || idx).toLowerCase(),
-      html: `
-        <details class="card md-accordion" data-srv-key="${escapeHtml('prov:' + String(p.servei || idx).toLowerCase())}" ${res.isBoard ? 'draggable="true"' : ''}>
-          <summary class="md-accordion-summary">
-            <span class="md-accordion-title">${dragHandle}${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</span>
-            <span class="md-accordion-right">
-              ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); modalEditProvider(${idx})" aria-label="${escapeHtml(t('editProvider'))}">${icon('edit')}</button>` : ''}
-              <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
-            </span>
-          </summary>
-          <div class="md-accordion-body">
-            <div class="table-wrap"><table class="kv-table"><tbody>
-              <tr><td style="font-weight:600;width:34%;">${t('colCompany')}</td><td>${p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>'}</td></tr>
-              <tr><td style="font-weight:600;">${t('phone')}</td><td>${p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${icon('phone')} ${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>'}</td></tr>
-              <tr><td style="font-weight:600;">${t('colNotes')}</td><td style="color:var(--muted);">${p.notes ? escapeHtml(p.notes) : '—'}</td></tr>
-            </tbody></table></div>
-          </div>
-        </details>`
-    }));
+    .map(({ p, idx }) => {
+      const cardKey = 'prov:' + String(p.servei || idx).toLowerCase();
+      const provFields = [
+        { id: 'nom', label: t('colCompany'), html: p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>' },
+        { id: 'telefon', label: t('phone'), html: p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${icon('phone')} ${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>' },
+        { id: 'notes', label: t('colNotes'), html: p.notes ? `<span style="color:var(--muted);">${escapeHtml(p.notes)}</span>` : '<span style="color:var(--muted);">—</span>' }
+      ];
+      if (savedOrder.length > 0) {
+        provFields.sort((a, b) => {
+          const ia = savedOrder.indexOf(`field:${cardKey}:${a.id}`);
+          const ib = savedOrder.indexOf(`field:${cardKey}:${b.id}`);
+          if (ia === -1 && ib === -1) return 0;
+          if (ia === -1) return 1;
+          if (ib === -1) return -1;
+          return ia - ib;
+        });
+      }
+      const rowsHtml = provFields.map((f, fIdx) => {
+        const fKey = `field:${cardKey}:${f.id}`;
+        const rowHandle = res.isBoard ? `<span class="md-drag-handle md-field-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
+        return `
+          <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
+            <td style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(f.label)}</td>
+            <td>${f.html}</td>
+            ${res.isBoard ? `<td style="text-align:right;white-space:nowrap;">
+              <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${fIdx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
+              <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${fIdx === provFields.length - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
+            </td>` : ''}
+          </tr>`;
+      }).join('');
+      return {
+        key: cardKey,
+        html: `
+          <details class="card md-accordion" data-srv-key="${escapeHtml(cardKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
+            <summary class="md-accordion-summary">
+              <span class="md-accordion-title">${dragHandle}${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</span>
+              <span class="md-accordion-right">
+                ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); modalEditProvider(${idx})" aria-label="${escapeHtml(t('editProvider'))}">${icon('edit')}</button>` : ''}
+                <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
+              </span>
+            </summary>
+            <div class="md-accordion-body">
+              <div class="table-wrap"><table class="kv-table"><tbody>${rowsHtml}</tbody></table></div>
+            </div>
+          </details>`
+      };
+    });
 
   serviceCards.push({
     key: 'sec:Neteja',
