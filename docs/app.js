@@ -532,6 +532,10 @@ function renderDashboard_(res) {
         <div class="doc-list">
           ${lastConv ? `<a class="doc-link" href="${lastConv.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastConv'))}</span><br><strong>${escapeHtml(lastConv.name)}</strong></span>${icon('external-link')}</a>` : ''}
           ${lastActa ? `<a class="doc-link" href="${lastActa.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastActa'))}</span><br><strong>${escapeHtml(lastActa.name)}</strong></span>${icon('external-link')}</a>` : ''}
+          ${(() => {
+            const reg = res.reglament || (mt.altresDocs || []).find(f => /reglamen/i.test(f.name));
+            return reg ? `<a class="doc-link" href="${reg.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('internalRulesLabel'))}</span><br><strong>${escapeHtml(reg.name)}</strong></span>${icon('external-link')}</a>` : '';
+          })()}
         </div>
         ${res.latestActa && res.latestActa.stats && res.latestActa.stats.total > 0 ? `
           <div style="margin-bottom:12px;">

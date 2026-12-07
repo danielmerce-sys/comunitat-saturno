@@ -123,6 +123,8 @@ function getDashboardData(token) {
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
   const reunions = getStructuredReunions_();
   const latestActa = reunions.find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada') || reunions[0] || null;
+  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0);
+  const reglament = convFiles.find(f => !f.isFolder && /reglamen/i.test(f.name)) || null;
 
   return {
     ok: true,
@@ -131,6 +133,7 @@ function getDashboardData(token) {
     openTopicsCount: topics.length,
     topics: topics.slice(0, 5),
     comunicats: comunicats.slice(0, 5),
+    reglament,
     latestActa: latestActa ? {
       idReunio: latestActa.idReunio,
       data: latestActa.data,
