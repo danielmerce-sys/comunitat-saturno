@@ -146,7 +146,8 @@ function loginWithPin(email, pinOrCode) {
     email: owner.matchedEmail,
     rol: owner.rol || CONFIG.ROLES.VEI,
     isBoard: isBoardRole_(owner.rol),
-    idioma: owner.idioma === 'es' ? 'es' : 'ca'
+    idioma: owner.idioma === 'es' ? 'es' : 'ca',
+    hasPin: Boolean(owner.pinHash)
   };
 
   cache.put('sess_' + token, JSON.stringify(session), SESSION_TTL_SECONDS);

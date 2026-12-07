@@ -182,12 +182,54 @@ const I18N = {
     cleaningNote: 'Neteja cada dues setmanes, normalment els dimarts.',
     loading: 'Carregant...',
     loadingFirstTime: 'Carregant les dades de la comunitat (el primer cop pot trigar uns segons)...',
+    saving: 'Desant...',
+    syncing: 'Sincronitzant...',
+    syncedNow: 'Sincronitzat ara',
+    retry: 'Tornar a provar',
+    confirmAction: 'Confirmar acció',
+    setupApiLabel: 'URL de la Web App d\'Apps Script (només el primer cop)',
+    saveApiBtn: 'Desar URL',
+    loginHint: 'És el teu primer cop o has oblidat el PIN? Escriu el teu correu i prem «Enviar codi al meu correu».',
+    setPinBannerTitle: 'Configura el teu PIN personal',
+    setPinBannerDesc: 'Has accedit amb un codi temporal. Fija un PIN personal a «El meu pis» per entrar més ràpid la propera vegada.',
+    goToMyFlat: 'Anar a El meu pis',
+    myQuotasTitle: 'Les meves quotes',
+    showAllMonths: 'Veure tots els mesos',
+    showQuarterly: 'Veure trimestres (T1–T4)',
+    otherMonthsNote: 'Inclou pagaments en altres mesos',
+    clearMonthFilter: 'Treure filtre de mes',
+    loadMore: 'Mostrar-ne més',
+    showingXofY: 'Mostrant {x} de {y}',
+    noMovementsMatch: 'No hi ha moviments que coincideixin amb els filtres.',
+    docReadyTitle: 'Document generat',
+    docReadyDesc: 'El document s\'ha creat correctament a Google Drive.',
+    openDocBtn: 'Obrir document',
+    generatingDoc: 'Generant document...',
+    importedSummary: 'Importats: {ins} nous · Duplicats ignorats: {dup}',
+    folderSyncedSummary: 'Fitxers: {files} · Nous: {ins} · Duplicats: {dup}',
+    driveLinkLabel: 'Enllaç a Google Drive (opcional)',
+    finalAmountLabel: 'Import final (€)',
+    allStatuses: 'Totes',
+    activeStatuses: 'Actives',
+    finishedStatuses: 'Finalitzades',
+    noWorksMatch: 'Cap obra amb aquest filtre.',
+    expandAll: 'Expandir tots',
+    collapseAll: 'Contraure tots',
+    editOwnerTitle: 'Editar propietari',
+    activeUserLabel: 'Usuari actiu',
+    stepDraft: 'Esborrany',
+    stepCalled: 'Convocada',
+    stepActaDraft: 'Acta esborrany',
+    stepActaApproved: 'Acta aprovada',
     monthsShort: ['Gen', 'Feb', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Des'],
+    err_EMAIL_EMPTY: 'Introdueix el teu correu electrònic primer.',
     err_EMAIL_NOT_FOUND: 'Aquest correu no figura a la llista de propietaris.',
     err_INVALID_PIN: 'El PIN o codi introduït no és correcte.',
     err_USER_INACTIVE: 'Aquest usuari està desactivat. Contacta amb la junta.',
     err_TOO_MANY_ATTEMPTS: 'Massa intents fallits. Espera 5 minuts abans de tornar-ho a provar.',
-    err_PIN_LENGTH_INVALID: 'El PIN ha de tenir entre 4 i 12 caràcters.'
+    err_PIN_LENGTH_INVALID: 'El PIN ha de tenir entre 4 i 12 caràcters.',
+    err_SESSION_EXPIRED: 'La teva sessió ha caducat. Torna a iniciar sessió.',
+    err_UNAUTHORIZED: 'Has d\'iniciar sessió per continuar.'
   },
   es: {
     appTitle: 'Comunitat Saturno',
@@ -372,12 +414,54 @@ const I18N = {
     cleaningNote: 'Limpieza cada dos semanas, normalmente los martes.',
     loading: 'Cargando...',
     loadingFirstTime: 'Cargando los datos de la comunidad (la primera vez puede tardar unos segundos)...',
+    saving: 'Guardando...',
+    syncing: 'Sincronizando...',
+    syncedNow: 'Sincronizado ahora',
+    retry: 'Reintentar',
+    confirmAction: 'Confirmar acción',
+    setupApiLabel: 'URL de la Web App de Apps Script (solo la primera vez)',
+    saveApiBtn: 'Guardar URL',
+    loginHint: '¿Es tu primera vez o has olvidado el PIN? Escribe tu correo y pulsa «Enviar código a mi correo».',
+    setPinBannerTitle: 'Configura tu PIN personal',
+    setPinBannerDesc: 'Has entrado con un código temporal. Fija un PIN personal en «Mi piso» para entrar más rápido la próxima vez.',
+    goToMyFlat: 'Ir a Mi piso',
+    myQuotasTitle: 'Mis cuotas',
+    showAllMonths: 'Ver todos los meses',
+    showQuarterly: 'Ver trimestres (T1–T4)',
+    otherMonthsNote: 'Incluye pagos en otros meses',
+    clearMonthFilter: 'Quitar filtro de mes',
+    loadMore: 'Mostrar más',
+    showingXofY: 'Mostrando {x} de {y}',
+    noMovementsMatch: 'No hay movimientos que coincidan con los filtros.',
+    docReadyTitle: 'Documento generado',
+    docReadyDesc: 'El documento se ha creado correctamente en Google Drive.',
+    openDocBtn: 'Abrir documento',
+    generatingDoc: 'Generando documento...',
+    importedSummary: 'Importados: {ins} nuevos · Duplicados ignorados: {dup}',
+    folderSyncedSummary: 'Archivos: {files} · Nuevos: {ins} · Duplicados: {dup}',
+    driveLinkLabel: 'Enlace a Google Drive (opcional)',
+    finalAmountLabel: 'Importe final (€)',
+    allStatuses: 'Todas',
+    activeStatuses: 'Activas',
+    finishedStatuses: 'Finalizadas',
+    noWorksMatch: 'Ninguna obra con este filtro.',
+    expandAll: 'Expandir todos',
+    collapseAll: 'Contraer todos',
+    editOwnerTitle: 'Editar propietario',
+    activeUserLabel: 'Usuario activo',
+    stepDraft: 'Borrador',
+    stepCalled: 'Convocada',
+    stepActaDraft: 'Acta borrador',
+    stepActaApproved: 'Acta aprobada',
     monthsShort: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
+    err_EMAIL_EMPTY: 'Introduce tu correo electrónico primero.',
     err_EMAIL_NOT_FOUND: 'Este correo no figura en la lista de propietarios.',
     err_INVALID_PIN: 'El PIN o código introducido no es correcto.',
     err_USER_INACTIVE: 'Este usuario está desactivado. Contacta con la junta.',
     err_TOO_MANY_ATTEMPTS: 'Demasiados intentos fallidos. Espera 5 minutos.',
-    err_PIN_LENGTH_INVALID: 'El PIN debe tener entre 4 y 12 caracteres.'
+    err_PIN_LENGTH_INVALID: 'El PIN debe tener entre 4 y 12 caracteres.',
+    err_SESSION_EXPIRED: 'Tu sesión ha caducado. Vuelve a iniciar sesión.',
+    err_UNAUTHORIZED: 'Debes iniciar sesión para continuar.'
   }
 };
 
@@ -405,6 +489,7 @@ const VAL_ES = {
   'Conciliat': 'Conciliado',
   'Pendent de revisar': 'Pendiente de revisar',
   'Obert': 'Abierto',
+  'Assignat': 'Asignado',
   'Resolt': 'Resuelto',
   'Pressupost': 'Presupuesto',
   'Aprovat': 'Aprobado',
@@ -419,11 +504,42 @@ const VAL_ES = {
   'President': 'Presidente',
   'Secretari': 'Secretario',
   'Ingrés': 'Ingreso',
-  'Despesa': 'Gasto'
+  'Despesa': 'Gasto',
+  'Ordinària': 'Ordinaria',
+  'Extraordinària': 'Extraordinaria',
+  'Factura': 'Factura',
+  'Contracte': 'Contrato',
+  'Foto': 'Foto',
+  'Certificat': 'Certificado',
+  'Moviment bancari': 'Movimiento bancario',
+  'Altre': 'Otro',
+  'Sí': 'Sí',
+  'No': 'No'
 };
 
 function tVal(val) {
   const s = String(val || '');
   if (!window.STATE || window.STATE.lang !== 'es') return s;
   return VAL_ES[s] || s;
+}
+
+function tMeetingStatus(estat) {
+  if (estat === 'Esborrany_Convocatoria') return t('stepDraft');
+  if (estat === 'Convocada') return t('stepCalled');
+  if (estat === 'Acta_Esborrany') return t('stepActaDraft');
+  if (estat === 'Acta_Aprovada' || estat === 'Tancada') return t('stepActaApproved');
+  return String(estat || '').replace(/_/g, ' ');
+}
+
+function formatEur(val) {
+  const num = Number(val) || 0;
+  try {
+    const locale = (window.STATE && window.STATE.lang === 'es') ? 'es-ES' : 'ca-ES';
+    return new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(num) + ' €';
+  } catch (e) {
+    return num.toFixed(2) + ' €';
+  }
 }
