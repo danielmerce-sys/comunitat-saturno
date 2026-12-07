@@ -870,36 +870,59 @@ function renderMyFlat_(res) {
         </div>
       </div>` : ''}
     <div class="card">
-      <h3 style="margin-top:0;">${t('myFlatTitle')} — ${escapeHtml(o.pis)}</h3>
-      <form id="myflat-form" onsubmit="event.preventDefault(); saveMyFlat(this);">
-        <label for="pf-email">${t('email')}</label><input id="pf-email" value="${escapeHtml(o.correu || (window.STATE.session && window.STATE.session.email) || '')}" disabled>
-        <label for="pf-nom">${t('name')}</label><input id="pf-nom" value="${escapeHtml(o.nom)}" required>
-        <label for="pf-cognoms">${t('surname')}</label><input id="pf-cognoms" value="${escapeHtml(o.cognoms)}">
-        <label for="pf-tel">${t('phone')}</label><input id="pf-tel" type="tel" value="${escapeHtml(o.telefon)}">
-        <label for="pf-pin">${t('newPin')}</label>
-        <div class="input-pass-wrap">
-          <input id="pf-pin" type="password" minlength="4" maxlength="12" placeholder="••••">
-          <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="Mostrar PIN">${icon('eye')}</button>
+      <div class="fitxa-header">
+        <div class="fitxa-title-wrap">
+          <span class="card-title-icon" style="width:42px;height:42px;border-radius:12px;">${icon('myflat')}</span>
+          <div>
+            <h3 style="margin:0;font-size:16px;">${t('myFlatTitle')}</h3>
+            <div style="font-size:12px;color:var(--muted);">${escapeHtml(o.correu || (window.STATE.session && window.STATE.session.email) || '')}</div>
+          </div>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <span class="badge badge-info">${escapeHtml(o.pis)}</span>
+          <span class="badge">${escapeHtml(tVal(o.rol || 'Veí'))}</span>
+        </div>
+      </div>
+      <form id="myflat-form" onsubmit="event.preventDefault(); saveMyFlat(this);">
+        <div class="fitxa-grid">
+          <div><label for="pf-nom">${t('name')}</label><input id="pf-nom" value="${escapeHtml(o.nom)}" required></div>
+          <div><label for="pf-cognoms">${t('surname')}</label><input id="pf-cognoms" value="${escapeHtml(o.cognoms)}"></div>
+          <div><label for="pf-tel">${t('phone')}</label><input id="pf-tel" type="tel" value="${escapeHtml(o.telefon)}"></div>
+          <div><label for="pf-email">${t('email')}</label><input id="pf-email" value="${escapeHtml(o.correu || (window.STATE.session && window.STATE.session.email) || '')}" disabled></div>
+        </div>
+        <div class="fitxa-section">
+          <label for="pf-pin">${t('newPin')}</label>
+          <div class="input-pass-wrap" style="max-width:360px;">
+            <input id="pf-pin" type="password" minlength="4" maxlength="12" placeholder="••••">
+            <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="Mostrar PIN">${icon('eye')}</button>
+          </div>
+        </div>
+        <div class="fitxa-actions">
           <button type="submit" id="btn-save-myflat" class="btn btn-primary">${t('save')}</button>
           <button type="button" class="btn" onclick="generateMyCert(this)">${icon('file')} ${t('downloadCert')}</button>
         </div>
       </form>
     </div>
     <div class="card">
-      <h3 style="margin-top:0;">${t('residentTitle')}</h3>
-      <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(t('residentHint'))}</p>
+      <div class="fitxa-header" style="margin-bottom:10px;">
+        <div class="fitxa-title-wrap">
+          <span class="card-title-icon" style="width:36px;height:36px;border-radius:10px;">${icon('phone')}</span>
+          <div>
+            <h3 style="margin:0;font-size:15px;">${t('residentTitle')}</h3>
+            <div style="font-size:12px;color:var(--muted);">${escapeHtml(t('residentHint'))}</div>
+          </div>
+        </div>
+      </div>
       <form id="resident-form" onsubmit="event.preventDefault(); saveMyResident(this);">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+        <div class="fitxa-grid">
           <div><label for="res-nom">${t('name')}</label><input id="res-nom" value="${escapeHtml((r && r.nom) || '')}"></div>
           <div><label for="res-cog">${t('surname')}</label><input id="res-cog" value="${escapeHtml((r && r.cognoms) || '')}"></div>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
           <div><label for="res-tel">${t('phone')}</label><input id="res-tel" type="tel" value="${escapeHtml((r && r.telefon) || '')}"></div>
           <div><label for="res-email">${t('email')}</label><input id="res-email" type="email" value="${escapeHtml((r && r.correu) || '')}"></div>
         </div>
-        <button type="submit" id="btn-save-resident" class="btn btn-primary">${t('save')}</button>
+        <div class="fitxa-actions">
+          <button type="submit" id="btn-save-resident" class="btn btn-primary">${t('save')}</button>
+        </div>
       </form>
     </div>`;
 }
