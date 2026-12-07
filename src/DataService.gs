@@ -278,7 +278,12 @@ function getTreasuryData(token, yearSuffix) {
     const headers = ingSheet.getRange(2, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
     const rows = ingSheet.getRange(3, 1, ingLastRow - 2, lastCol).getValues();
     rows.forEach((r, idx) => {
-      const pis = String(r[1] || '').trim();
+      let pis = '';
+      if (r[1] instanceof Date) {
+        pis = `${r[1].getDate()}-${r[1].getMonth() + 1}`;
+      } else {
+        pis = String(r[1] || '').trim();
+      }
       if (!pis || pis.toLowerCase().includes('total')) return;
       quotas.push({
         rowNumber: idx + 3,
@@ -365,7 +370,8 @@ function createQuotaYearSheet(token, yearSuffix) {
   const owners = getOwnerTable_().rows.filter(r => r.pis);
   owners.forEach((o, i) => {
     const row = i + 3;
-    sheet.getRange(row, 2, 1, 2).setValues([[o.pis, `${o.nom} ${o.cognoms}`.trim()]]);
+    sheet.getRange(row, 2).setNumberFormat('@');
+    sheet.getRange(row, 2, 1, 2).setValues([[String(o.pis), `${o.nom} ${o.cognoms}`.trim()]]);
     sheet.getRange(row, 17).setFormula(`=SUM(D${row}:O${row})`);
   });
   sheet.setFrozenRows(2);

@@ -1248,6 +1248,15 @@ async function quickUpdateMovement(idHash, newCat, newStat) {
   }
 }
 
+function formatPis_(val) {
+  const s = String(val || '').trim();
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+[A-Z][a-z]{2}\s+\d{2}\s+\d{4}/.test(s)) {
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return `${d.getDate()}-${d.getMonth() + 1}`;
+  }
+  return s;
+}
+
 function renderQuotasTab_(res, subTabsHtml) {
   const yr = res.quotaYear || '26';
   const avail = res.availableQuotaYears || [];
@@ -1313,9 +1322,10 @@ function renderQuotasTab_(res, subTabsHtml) {
             <thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th>${qDefs.map(d => `<th>${escapeHtml(d.label)}</th>`).join('')}<th>Total</th></tr></thead>
             <tbody>
               ${quotas.map(q => {
-                const isMine = myPis && String(q.pis || '').trim().toLowerCase() === myPis;
+                const pisLabel = formatPis_(q.pis);
+                const isMine = myPis && pisLabel.toLowerCase() === myPis;
                 return `<tr class="${isMine ? 'row-highlight' : ''}">
-                <td><strong>${escapeHtml(q.pis)}</strong></td>
+                <td><strong>${escapeHtml(pisLabel)}</strong></td>
                 <td>${escapeHtml(q.nom)}</td>
                 ${qDefs.map(d => {
                   const m = q.months[d.idx] || { val: '', colIndex: d.col };
@@ -1323,7 +1333,7 @@ function renderQuotasTab_(res, subTabsHtml) {
                   const cls = v ? 'badge-ok' : 'badge-warn';
                   const txt = v ? (isNaN(Number(v)) ? v : `${v} €`) : '—';
                   return res.isBoard
-                    ? `<td><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" onclick="modalEditQuota_('${yr}', ${q.rowNumber}, ${d.col}, '${escapeHtml(q.pis)}', '${escapeHtml(d.label)}', '${escapeHtml(v)}')">${escapeHtml(txt)}</button></td>`
+                    ? `<td><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" onclick="modalEditQuota_('${yr}', ${q.rowNumber}, ${d.col}, '${escapeHtml(pisLabel)}', '${escapeHtml(d.label)}', '${escapeHtml(v)}')">${escapeHtml(txt)}</button></td>`
                     : `<td><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
                 }).join('')}
                 <td><strong>${escapeHtml(q.total || '0')} €</strong></td>
@@ -1403,7 +1413,7 @@ function modalBatchQuotas_(yr) {
           const curVal = (q.months && q.months[firstDef.idx] && q.months[firstDef.idx].val) || '';
           return `
             <div style="display:grid;grid-template-columns:70px 1fr 110px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);">
-              <strong>${escapeHtml(q.pis)}</strong>
+              <strong>${escapeHtml(formatPis_(q.pis))}</strong>
               <span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(q.nom)}</span>
               <input type="text" class="bq-row-val" data-row="${q.rowNumber}" value="${escapeHtml(curVal)}" placeholder="0" style="margin:0;min-height:32px;padding:4px 8px;">
             </div>`;
