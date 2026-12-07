@@ -39,6 +39,7 @@ function doPost(e) {
     getDashboardData: getDashboardData,
     getMyProfile: getMyProfile,
     updateMyProfile: updateMyProfile,
+    saveMyResident: saveMyResident,
     createCorrentPagamentCertificat: createCorrentPagamentCertificat,
     getTreasuryData: getTreasuryData,
     updateQuotaCell: updateQuotaCell,

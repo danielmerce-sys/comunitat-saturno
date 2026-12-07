@@ -172,28 +172,84 @@ function getDashboardData(token) {
 
 // ---------- MÒDUL 2: EL MEU PIS ----------
 
+function formatPisCell_(val) {
+  if (val instanceof Date) {
+    return `${val.getDate()}-${val.getMonth() + 1}`;
+  }
+  return String(val || '').trim();
+}
+
+function getResidentsMap_() {
+  const map = {};
+  const resSheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
+  if (!resSheet || resSheet.getLastRow() < 3) return map;
+  const resLastRow = Math.min(resSheet.getLastRow(), 80);
+  const resData = resSheet.getRange(3, 1, resLastRow - 2, 7).getValues();
+  resData.forEach(r => {
+    const pis = formatPisCell_(r[1]);
+    if (!pis) return;
+    map[pis.toLowerCase()] = {
+      nom: String(r[2] || '').trim(),
+      cognoms: String(r[3] || '').trim(),
+      correu: String(r[4] || '').trim(),
+      telefon: String(r[5] || '').trim()
+    };
+  });
+  return map;
+}
+
+function upsertResidentByPis_(pis, data) {
+  const cleanPis = String(pis || '').trim();
+  if (!cleanPis) throw new Error('Pis no vàlid.');
+  const ss = getMasterSpreadsheet();
+  let resSheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
+  if (!resSheet) {
+    resSheet = ss.insertSheet(CONFIG.SHEETS.RESIDENTS);
+    resSheet.getRange(1, 1).setValue('Residents / Llogaters').setFontWeight('bold');
+    resSheet.getRange(2, 1, 1, 7).setValues([['ID', 'Pis', 'Nom', 'Cognoms', 'Correu', 'Telèfon', 'Notes']]).setFontWeight('bold');
+  }
+  const nom = String((data && data.nom) || '').trim();
+  const cognoms = String((data && data.cognoms) || '').trim();
+  const correu = String((data && data.correu) || '').trim();
+  const telefon = String((data && data.telefon) || '').trim();
+  const isEmpty = !nom && !cognoms && !correu && !telefon;
+
+  let matchRow = -1;
+  if (resSheet.getLastRow() >= 3) {
+    const lastR = Math.min(resSheet.getLastRow(), 80);
+    const vals = resSheet.getRange(3, 1, lastR - 2, 2).getValues();
+    const idx = vals.findIndex(r => formatPisCell_(r[1]).toLowerCase() === cleanPis.toLowerCase());
+    if (idx !== -1) matchRow = idx + 3;
+  }
+
+  if (isEmpty) {
+    if (matchRow !== -1) {
+      resSheet.deleteRow(matchRow);
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, cleared: true };
+  }
+
+  if (matchRow !== -1) {
+    resSheet.getRange(matchRow, 2).setNumberFormat('@');
+    resSheet.getRange(matchRow, 2, 1, 5).setValues([[cleanPis, nom, cognoms, correu, telefon]]);
+  } else {
+    const targetRow = Math.max(3, resSheet.getLastRow() + 1);
+    resSheet.getRange(targetRow, 2).setNumberFormat('@');
+    resSheet.getRange(targetRow, 1, 1, 6).setValues([['RES-' + Date.now().toString().slice(-4), cleanPis, nom, cognoms, correu, telefon]]);
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
 function getMyProfile(token) {
   const session = getSession_(token);
   const table = getOwnerTable_();
   const me = table.rows.find(r => r.rowNumber === session.rowNumber);
   if (!me) throw new Error('Propietari no trobat.');
 
-  // Buscar resident associat al mateix pis
-  let resident = { nom: '', cognoms: '', correu: '', telefon: '' };
-  const resSheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
-  if (resSheet && resSheet.getLastRow() >= 3 && me.pis) {
-    const resLastRow = Math.min(resSheet.getLastRow(), 80);
-    const resData = resSheet.getRange(3, 1, resLastRow - 2, 7).getValues();
-    const match = resData.find(r => String(r[1] || '').trim().toLowerCase() === me.pis.toLowerCase());
-    if (match) {
-      resident = {
-        nom: String(match[2] || ''),
-        cognoms: String(match[3] || ''),
-        correu: String(match[4] || ''),
-        telefon: String(match[5] || '')
-      };
-    }
-  }
+  const resMap = getResidentsMap_();
+  const resident = (me.pis && resMap[me.pis.toLowerCase()]) || { nom: '', cognoms: '', correu: '', telefon: '' };
 
   return {
     ok: true,
@@ -208,6 +264,11 @@ function getMyProfile(token) {
     },
     resident
   };
+}
+
+function saveMyResident(token, payload) {
+  const session = getSession_(token);
+  return upsertResidentByPis_(session.pis, payload || {});
 }
 
 function updateMyProfile(token, payload) {
@@ -1593,6 +1654,7 @@ function saveProviderRow(token, data) {
 function getAdminData(token) {
   requireBoard_(token);
   const table = getOwnerTable_();
+  const resMap = getResidentsMap_();
   const ss = getMasterSpreadsheet();
   return {
     ok: true,
@@ -1605,7 +1667,8 @@ function getAdminData(token) {
       telefon: r.telefon,
       rol: r.rol || CONFIG.ROLES.VEI,
       hasPin: Boolean(r.pinHash),
-      actiu: r.actiu || 'Sí'
+      actiu: r.actiu || 'Sí',
+      resident: (r.pis && resMap[r.pis.toLowerCase()]) || { nom: '', cognoms: '', correu: '', telefon: '' }
     })),
     sheetUrl: ss.getUrl(),
     driveUrl: 'https://drive.google.com/drive/folders/' + CONFIG.DRIVE_FOLDERS.ROOT
@@ -1632,6 +1695,11 @@ function saveAdminOwner(token, payload) {
   }
   if (table.colMap['PIN_Hash'] !== undefined && payload.resetPin) {
     table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(hashText_(String(payload.resetPin).trim()));
+  }
+  if (payload.resident !== undefined) {
+    const ownerRow = table.rows.find(r => r.rowNumber === row);
+    const pis = (ownerRow && ownerRow.pis) || payload.pis;
+    if (pis) upsertResidentByPis_(pis, payload.resident);
   }
   return { ok: true };
 }
