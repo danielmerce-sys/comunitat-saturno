@@ -270,7 +270,10 @@ const I18N = {
     err_TOO_MANY_ATTEMPTS: 'Massa intents fallits. Espera 5 minuts abans de tornar-ho a provar.',
     err_PIN_LENGTH_INVALID: 'El PIN ha de tenir entre 4 i 12 caràcters.',
     err_SESSION_EXPIRED: 'La teva sessió ha caducat. Torna a iniciar sessió.',
-    err_UNAUTHORIZED: 'Has d\'iniciar sessió per continuar.'
+    err_UNAUTHORIZED: 'Has d\'iniciar sessió per continuar.',
+    err_SERVER_BUSY: 'El servidor està processant un altre canvi. Torna-ho a provar en uns segons.',
+    err_OTP_COOLDOWN: 'Ja s\'ha enviat un codi fa poc. Espera 1 minut abans de demanar-ne un altre.',
+    err_ACTA_LOCKED: 'Aquesta acta ja està aprovada o tancada i no es pot modificar.'
   },
   es: {
     appTitle: 'Comunitat Saturno',
@@ -543,7 +546,10 @@ const I18N = {
     err_TOO_MANY_ATTEMPTS: 'Demasiados intentos fallidos. Espera 5 minutos.',
     err_PIN_LENGTH_INVALID: 'El PIN debe tener entre 4 y 12 caracteres.',
     err_SESSION_EXPIRED: 'Tu sesión ha caducado. Vuelve a iniciar sesión.',
-    err_UNAUTHORIZED: 'Debes iniciar sesión para continuar.'
+    err_UNAUTHORIZED: 'Debes iniciar sesión para continuar.',
+    err_SERVER_BUSY: 'El servidor está procesando otro cambio. Inténtalo de nuevo en unos segundos.',
+    err_OTP_COOLDOWN: 'Ya se ha enviado un código hace poco. Espera 1 minuto antes de pedir otro.',
+    err_ACTA_LOCKED: 'Esta acta ya está aprobada o cerrada y no se puede modificar.'
   }
 };
 

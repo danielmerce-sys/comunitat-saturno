@@ -67,6 +67,39 @@ function getSheetByTrimmedName(name) {
 }
 
 /**
+ * Converteix dates accidentals de Google Sheets (ex: '1-1' -> Date) a text '1-1'.
+ */
+function formatPisCell_(val) {
+  if (val instanceof Date) {
+    return `${val.getDate()}-${val.getMonth() + 1}`;
+  }
+  return String(val || '').trim();
+}
+
+/**
+ * Genera un identificador curt i únic per a nous registres.
+ */
+function generateShortId_(prefix) {
+  const uid = Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+  return prefix ? `${prefix}-${uid}` : uid;
+}
+
+/**
+ * Serialitza operacions d'escriptura sobre el Google Sheet amb LockService.
+ */
+function withScriptLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    throw new Error('SERVER_BUSY');
+  }
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * Funció d'inicialització segura: no esborra cap dada existent.
  * Afegeix les columnes de control a Propietaris i crea les noves pestanyes.
  */

@@ -6,19 +6,43 @@
 
 const SESSION_TTL_SECONDS = 6 * 60 * 60; // 6 hores
 const OTP_TTL_SECONDS = 15 * 60; // 15 minuts
+const OTP_COOLDOWN_SECONDS = 60; // 1 minut entre enviaments per correu
 
 function hashText_(text) {
   const raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text), Utilities.Charset.UTF_8);
   return raw.map(b => ('0' + ((b + 256) % 256).toString(16)).slice(-2)).join('');
 }
 
-function getOwnerTable_() {
+function createSaltedPinHash_(pin) {
+  const salt = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  return `${salt}:${hashText_(salt + ':' + String(pin || '').trim())}`;
+}
+
+function verifyPinHash_(pin, storedHash) {
+  const cleanPin = String(pin || '').trim();
+  const stored = String(storedHash || '').trim();
+  if (!cleanPin || !stored) return false;
+  if (stored.includes(':')) {
+    const parts = stored.split(':');
+    const salt = parts[0];
+    const expected = parts.slice(1).join(':');
+    return hashText_(salt + ':' + cleanPin) === expected;
+  }
+  return hashText_(cleanPin) === stored;
+}
+
+function getOwnerTable_(ctx) {
+  if (ctx && ctx.ownerTable) return ctx.ownerTable;
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.PROPIETARIS);
   if (!sheet) throw new Error('No s\'ha trobat la pestanya Propietaris.');
 
-  const lastRow = Math.min(sheet.getLastRow(), 80);
+  const lastRow = Math.min(sheet.getLastRow(), 150);
   const lastCol = Math.min(sheet.getLastColumn(), 20);
-  if (lastRow < 2) return { sheet, colMap: {}, rows: [] };
+  if (lastRow < 2) {
+    const empty = { sheet, colMap: {}, rows: [] };
+    if (ctx) ctx.ownerTable = empty;
+    return empty;
+  }
 
   const maxScan = Math.min(lastRow, 10);
   let headerRow = 2;
@@ -41,7 +65,7 @@ function getOwnerTable_() {
   const rows = data
     .map((r, i) => ({
       rowNumber: i + dataStart,
-      pis: colMap['Pis'] !== undefined ? String(r[colMap['Pis']] || '').trim() : '',
+      pis: colMap['Pis'] !== undefined ? formatPisCell_(r[colMap['Pis']]) : '',
       nom: colMap['Nom'] !== undefined ? String(r[colMap['Nom']] || '').trim() : '',
       cognoms: colMap['Cognoms'] !== undefined ? String(r[colMap['Cognoms']] || '').trim() : '',
       correu: colMap['Correu'] !== undefined ? String(r[colMap['Correu']] || '').trim().toLowerCase() : '',
@@ -53,7 +77,9 @@ function getOwnerTable_() {
     }))
     .filter(row => row.pis || row.correu || row.nom);
 
-  return { sheet, colMap, rows };
+  const res = { sheet, colMap, rows };
+  if (ctx) ctx.ownerTable = res;
+  return res;
 }
 
 function isBoardRole_(rol) {
@@ -61,10 +87,10 @@ function isBoardRole_(rol) {
   return ['president', 'presidente', 'presidenta', 'secretari', 'secretario', 'secretaria', 'secretària'].includes(r);
 }
 
-function findOwnerByEmail_(email) {
+function findOwnerByEmail_(email, ctx) {
   const target = String(email || '').trim().toLowerCase();
   if (!target) return null;
-  const table = getOwnerTable_();
+  const table = getOwnerTable_(ctx);
   // Un propietari pot tenir més d'un email separat per coma o espai
   const found = table.rows.find(row => {
     if (!row.correu) return false;
@@ -86,9 +112,15 @@ function requestPinCode(email, lang) {
     return { ok: false, error: 'USER_INACTIVE' };
   }
 
-  const code = String(Math.floor(100000 + Math.random() * 900000));
   const cache = CacheService.getScriptCache();
+  const coolKey = 'otp_cool_' + owner.matchedEmail;
+  if (cache.get(coolKey)) {
+    return { ok: false, error: 'OTP_COOLDOWN' };
+  }
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
   cache.put('otp_' + owner.matchedEmail, hashText_(code), OTP_TTL_SECONDS);
+  cache.put(coolKey, '1', OTP_COOLDOWN_SECONDS);
 
   const isEs = lang === 'es';
   const subject = isEs
@@ -121,11 +153,11 @@ function loginWithPin(email, pinOrCode) {
     return { ok: false, error: 'TOO_MANY_ATTEMPTS' };
   }
 
-  const candidateHash = hashText_(String(pinOrCode || '').trim());
+  const cleanInput = String(pinOrCode || '').trim();
   const otpHash = cache.get('otp_' + owner.matchedEmail);
 
-  const validPermanent = owner.pinHash && owner.pinHash === candidateHash;
-  const validOtp = otpHash && otpHash === candidateHash;
+  const validPermanent = verifyPinHash_(cleanInput, owner.pinHash);
+  const validOtp = Boolean(otpHash && otpHash === hashText_(cleanInput));
 
   if (!validPermanent && !validOtp) {
     cache.put(failKey, String(fails + 1), 300); // 5 minuts de bloqueig al 5è intent
@@ -178,10 +210,12 @@ function logoutSession(token) {
 function setUserLanguage(token, lang) {
   const session = getSession_(token);
   const cleanLang = lang === 'es' ? 'es' : 'ca';
-  const table = getOwnerTable_();
-  if (table.colMap['Idioma'] !== undefined) {
-    table.sheet.getRange(session.rowNumber, table.colMap['Idioma'] + 1).setValue(cleanLang);
-  }
+  withScriptLock_(() => {
+    const table = getOwnerTable_();
+    if (table.colMap['Idioma'] !== undefined) {
+      table.sheet.getRange(session.rowNumber, table.colMap['Idioma'] + 1).setValue(cleanLang);
+    }
+  });
   session.idioma = cleanLang;
   CacheService.getScriptCache().put('sess_' + token, JSON.stringify(session), SESSION_TTL_SECONDS);
   return { ok: true, idioma: cleanLang };

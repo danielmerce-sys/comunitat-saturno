@@ -93,32 +93,51 @@ function pickLatestMeetingDoc_(files) {
   })[0];
 }
 
-function getLatestBankBalance_() {
+function getBankMovementsRaw_(ctx) {
+  if (ctx && ctx.bankMovementsRaw !== undefined) return ctx.bankMovementsRaw;
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
+  let vals = [];
   if (sheet && sheet.getLastRow() >= 2) {
-    const lastRow = sheet.getLastRow();
-    const vals = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+    vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
+  }
+  if (ctx) ctx.bankMovementsRaw = vals;
+  return vals;
+}
+
+function getLatestBankBalance_(ctx) {
+  if (ctx && ctx.latestBankBalance) return ctx.latestBankBalance;
+  const vals = getBankMovementsRaw_(ctx);
+  let res;
+  if (vals.length > 0) {
     const last = vals[vals.length - 1];
     const pendingCount = vals.filter(r => r[0] && String(r[7] || '').toLowerCase().includes('pendent')).length;
-    return {
+    res = {
       saldo: Number(last[4]) || 0,
       lastDate: String(last[1] || ''),
       pendingReview: pendingCount
     };
+  } else {
+    // Fallback a Despeses 26 cel·la B2
+    const d26 = getSheetByTrimmedName('Despeses 26');
+    if (d26) {
+      res = { saldo: Number(d26.getRange('B2').getValue()) || 0, lastDate: '2026', pendingReview: 0 };
+    } else {
+      res = { saldo: 0, lastDate: '', pendingReview: 0 };
+    }
   }
-  // Fallback a Despeses 26 cel·la B2
-  const d26 = getSheetByTrimmedName('Despeses 26');
-  if (d26) {
-    return { saldo: Number(d26.getRange('B2').getValue()) || 0, lastDate: '2026', pendingReview: 0 };
-  }
-  return { saldo: 0, lastDate: '', pendingReview: 0 };
+  if (ctx) ctx.latestBankBalance = res;
+  return res;
 }
 
-function getPendingTopicsList_() {
+function getPendingTopicsList_(ctx) {
+  if (ctx && ctx.pendingTopics) return ctx.pendingTopics;
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
-  if (!sheet || sheet.getLastRow() < 2) return [];
+  if (!sheet || sheet.getLastRow() < 2) {
+    if (ctx) ctx.pendingTopics = [];
+    return [];
+  }
   const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getValues();
-  return data
+  const list = data
     .filter(r => r[2])
     .map((r, i) => ({
       rowNumber: i + 2,
@@ -130,14 +149,16 @@ function getPendingTopicsList_() {
       estat: String(r[5] || 'Obert'),
       prioritat: String(r[6] || 'Mitjana')
     }));
+  if (ctx) ctx.pendingTopics = list;
+  return list;
 }
 
-function getDashboardData(token) {
+function getDashboardData(token, ctx) {
   const session = getSession_(token);
-  const bank = getLatestBankBalance_();
-  const topics = getPendingTopicsList_().filter(t => t.estat !== 'Resolt');
+  const bank = getLatestBankBalance_(ctx);
+  const topics = getPendingTopicsList_(ctx).filter(t => t.estat !== 'Resolt');
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
-  const reunions = getStructuredReunions_();
+  const reunions = getStructuredReunions_(ctx);
   const latestActa = reunions.find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada') || reunions[0] || null;
   const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0)
     .filter(f => !f.isFolder && f.name !== '_Plantilles');
@@ -172,14 +193,8 @@ function getDashboardData(token) {
 
 // ---------- MÒDUL 2: EL MEU PIS ----------
 
-function formatPisCell_(val) {
-  if (val instanceof Date) {
-    return `${val.getDate()}-${val.getMonth() + 1}`;
-  }
-  return String(val || '').trim();
-}
-
-function getResidentsTable_() {
+function getResidentsTable_(ctx) {
+  if (ctx && ctx.residentsTable) return ctx.residentsTable;
   const ss = getMasterSpreadsheet();
   let sheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
   if (!sheet) {
@@ -237,12 +252,15 @@ function getResidentsTable_() {
     });
   }
 
-  return { sheet, headerRow, colMap, rows, lastNonEmptyRow };
+  const res = { sheet, headerRow, colMap, rows, lastNonEmptyRow };
+  if (ctx) ctx.residentsTable = res;
+  return res;
 }
 
-function getResidentsMap_() {
+function getResidentsMap_(ctx) {
+  if (ctx && ctx.residentsMap) return ctx.residentsMap;
   const map = {};
-  const tbl = getResidentsTable_();
+  const tbl = getResidentsTable_(ctx);
   tbl.rows.forEach(r => {
     if (!r.pis) return;
     map[r.pis.toLowerCase()] = {
@@ -252,6 +270,7 @@ function getResidentsMap_() {
       telefon: r.telefon
     };
   });
+  if (ctx) ctx.residentsMap = map;
   return map;
 }
 
@@ -278,22 +297,26 @@ function upsertResidentByPis_(pis, data) {
   }
 
   const targetRow = existing ? existing.rowNumber : (tbl.lastNonEmptyRow + 1);
-  sheet.getRange(targetRow, cm.pis + 1).setNumberFormat('@').setValue(cleanPis);
-  sheet.getRange(targetRow, cm.nom + 1).setValue(nom);
-  sheet.getRange(targetRow, cm.cognoms + 1).setValue(cognoms);
-  sheet.getRange(targetRow, cm.correu + 1).setValue(correu);
-  sheet.getRange(targetRow, cm.telefon + 1).setValue(telefon);
+  const maxCol = Math.max(cm.pis, cm.nom, cm.cognoms, cm.correu, cm.telefon) + 1;
+  const rowVals = sheet.getRange(targetRow, 1, 1, maxCol).getValues()[0];
+  rowVals[cm.pis] = cleanPis;
+  rowVals[cm.nom] = nom;
+  rowVals[cm.cognoms] = cognoms;
+  rowVals[cm.correu] = correu;
+  rowVals[cm.telefon] = telefon;
+  sheet.getRange(targetRow, cm.pis + 1).setNumberFormat('@');
+  sheet.getRange(targetRow, 1, 1, maxCol).setValues([rowVals]);
   SpreadsheetApp.flush();
   return { ok: true };
 }
 
-function getMyProfile(token) {
+function getMyProfile(token, ctx) {
   const session = getSession_(token);
-  const table = getOwnerTable_();
+  const table = getOwnerTable_(ctx);
   const me = table.rows.find(r => r.rowNumber === session.rowNumber);
   if (!me) throw new Error('Propietari no trobat.');
 
-  const resMap = getResidentsMap_();
+  const resMap = getResidentsMap_(ctx);
   const resident = (me.pis && resMap[me.pis.toLowerCase()]) || { nom: '', cognoms: '', correu: '', telefon: '' };
 
   return {
@@ -313,60 +336,61 @@ function getMyProfile(token) {
 
 function saveMyResident(token, payload) {
   const session = getSession_(token);
-  return upsertResidentByPis_(session.pis, payload || {});
+  return withScriptLock_(() => upsertResidentByPis_(session.pis, payload || {}));
 }
 
 function updateMyProfile(token, payload) {
   const session = getSession_(token);
-  const table = getOwnerTable_();
-  const row = session.rowNumber;
-
-  if (table.colMap['Nom'] !== undefined && payload.nom !== undefined) {
-    table.sheet.getRange(row, table.colMap['Nom'] + 1).setValue(String(payload.nom).trim());
-  }
-  if (table.colMap['Cognoms'] !== undefined && payload.cognoms !== undefined) {
-    table.sheet.getRange(row, table.colMap['Cognoms'] + 1).setValue(String(payload.cognoms).trim());
-  }
-  if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
-    table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
-  }
-  if (table.colMap['PIN_Hash'] !== undefined && payload.newPin !== undefined && String(payload.newPin).trim() !== '') {
+  if (payload.newPin !== undefined && String(payload.newPin).trim() !== '') {
     const pin = String(payload.newPin).trim();
     if (pin.length < 4 || pin.length > 12) {
       throw new Error('PIN_LENGTH_INVALID');
     }
-    table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(hashText_(pin));
   }
+  return withScriptLock_(() => {
+    const table = getOwnerTable_();
+    const row = session.rowNumber;
 
-  return { ok: true };
+    if (table.colMap['Nom'] !== undefined && payload.nom !== undefined) {
+      table.sheet.getRange(row, table.colMap['Nom'] + 1).setValue(String(payload.nom).trim());
+    }
+    if (table.colMap['Cognoms'] !== undefined && payload.cognoms !== undefined) {
+      table.sheet.getRange(row, table.colMap['Cognoms'] + 1).setValue(String(payload.cognoms).trim());
+    }
+    if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
+      table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
+    }
+    if (table.colMap['PIN_Hash'] !== undefined && payload.newPin !== undefined && String(payload.newPin).trim() !== '') {
+      const pin = String(payload.newPin).trim();
+      table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(createSaltedPinHash_(pin));
+    }
+
+    return { ok: true };
+  });
 }
 
 // ---------- MÒDUL 3: TRESORERIA ----------
 
-function getTreasuryData(token, yearSuffix) {
+function getTreasuryData(token, yearSuffix, ctx) {
   const session = getSession_(token);
   const yr = String(yearSuffix || '26');
 
   // Moviments bancaris
-  const movSheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
-  let movements = [];
-  if (movSheet && movSheet.getLastRow() >= 2) {
-    const vals = movSheet.getRange(2, 1, movSheet.getLastRow() - 1, 10).getValues();
-    movements = vals
-      .filter(r => r[0])
-      .map(r => ({
-        idHash: String(r[0]),
-        data: String(r[1]),
-        concepte: String(r[2]),
-        import: Number(r[3]) || 0,
-        saldo: Number(r[4]) || 0,
-        tipus: String(r[5]),
-        categoria: String(r[6]),
-        estat: String(r[7]),
-        referencia: String(r[8] || '')
-      }))
-      .reverse();
-  }
+  const movVals = getBankMovementsRaw_(ctx);
+  const movements = movVals
+    .filter(r => r[0])
+    .map(r => ({
+      idHash: String(r[0]),
+      data: String(r[1]),
+      concepte: String(r[2]),
+      import: Number(r[3]) || 0,
+      saldo: Number(r[4]) || 0,
+      tipus: String(r[5]),
+      categoria: String(r[6]),
+      estat: String(r[7]),
+      referencia: String(r[8] || '')
+    }))
+    .reverse();
 
   // Quotes (Ingresos XX)
   const ss = getMasterSpreadsheet();
@@ -379,17 +403,12 @@ function getTreasuryData(token, yearSuffix) {
   const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
   let quotas = [];
   if (ingSheet && ingSheet.getLastRow() >= 3) {
-    const ingLastRow = Math.min(ingSheet.getLastRow(), 60);
+    const ingLastRow = Math.min(ingSheet.getLastRow(), 150);
     const lastCol = Math.min(ingSheet.getLastColumn(), 17);
     const headers = ingSheet.getRange(2, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
     const rows = ingSheet.getRange(3, 1, ingLastRow - 2, lastCol).getValues();
     rows.forEach((r, idx) => {
-      let pis = '';
-      if (r[1] instanceof Date) {
-        pis = `${r[1].getDate()}-${r[1].getMonth() + 1}`;
-      } else {
-        pis = String(r[1] || '').trim();
-      }
+      const pis = formatPisCell_(r[1]);
       if (!pis || pis.toLowerCase().includes('total')) return;
       quotas.push({
         rowNumber: idx + 3,
@@ -411,7 +430,7 @@ function getTreasuryData(token, yearSuffix) {
   return {
     ok: true,
     isBoard: session.isBoard,
-    bank: getLatestBankBalance_(),
+    bank: getLatestBankBalance_(ctx),
     movements,
     quotaYear: yr,
     availableQuotaYears,
@@ -423,79 +442,102 @@ function getTreasuryData(token, yearSuffix) {
 
 function updateQuotaCell(token, yearSuffix, rowNumber, colIndex, value) {
   requireBoard_(token);
-  const yr = String(yearSuffix || '26');
-  const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
-  if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
-  const row = Number(rowNumber);
-  const col = Number(colIndex);
-  const raw = String(value === undefined || value === null ? '' : value).trim();
-  const num = Number(raw.replace(',', '.'));
-  const cellVal = (raw !== '' && !isNaN(num)) ? num : raw;
-  ingSheet.getRange(row, col).setValue(cellVal);
-  ingSheet.getRange(row, 17).setFormula(`=SUM(D${row}:O${row})`);
-  SpreadsheetApp.flush();
-  return { ok: true, total: ingSheet.getRange(row, 17).getValue() };
-}
-
-function updateQuotaColumnBatch(token, yearSuffix, colIndex, entries) {
-  requireBoard_(token);
-  const yr = String(yearSuffix || '26');
-  const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
-  if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
-  const col = Number(colIndex);
-  if (!col || col < 4 || col > 15) throw new Error('Columna de mes invàlida.');
-
-  let updated = 0;
-  (entries || []).forEach(ent => {
-    const row = Number(ent && ent.rowNumber);
-    if (!row || row < 3) return;
-    const raw = String(ent.value === undefined || ent.value === null ? '' : ent.value).trim();
+  return withScriptLock_(() => {
+    const yr = String(yearSuffix || '26');
+    const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+    if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
+    const row = Number(rowNumber);
+    const col = Number(colIndex);
+    const raw = String(value === undefined || value === null ? '' : value).trim();
     const num = Number(raw.replace(',', '.'));
     const cellVal = (raw !== '' && !isNaN(num)) ? num : raw;
     ingSheet.getRange(row, col).setValue(cellVal);
     ingSheet.getRange(row, 17).setFormula(`=SUM(D${row}:O${row})`);
-    updated++;
+    SpreadsheetApp.flush();
+    return { ok: true, total: ingSheet.getRange(row, 17).getValue() };
   });
-  SpreadsheetApp.flush();
-  return { ok: true, updated };
+}
+
+function updateQuotaColumnBatch(token, yearSuffix, colIndex, entries) {
+  requireBoard_(token);
+  const col = Number(colIndex);
+  if (!col || col < 4 || col > 15) throw new Error('Columna de mes invàlida.');
+
+  return withScriptLock_(() => {
+    const yr = String(yearSuffix || '26');
+    const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+    if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
+
+    const lastRow = ingSheet.getLastRow();
+    if (lastRow < 3) return { ok: true, updated: 0 };
+
+    const numRows = lastRow - 2;
+    const colVals = ingSheet.getRange(3, col, numRows, 1).getValues();
+    const sumFormulas = ingSheet.getRange(3, 17, numRows, 1).getFormulas();
+
+    let updated = 0;
+    (entries || []).forEach(ent => {
+      const row = Number(ent && ent.rowNumber);
+      if (!row || row < 3 || row > lastRow) return;
+      const idx = row - 3;
+      const raw = String(ent.value === undefined || ent.value === null ? '' : ent.value).trim();
+      const num = Number(raw.replace(',', '.'));
+      colVals[idx][0] = (raw !== '' && !isNaN(num)) ? num : raw;
+      sumFormulas[idx][0] = `=SUM(D${row}:O${row})`;
+      updated++;
+    });
+
+    if (updated > 0) {
+      ingSheet.getRange(3, col, numRows, 1).setValues(colVals);
+      ingSheet.getRange(3, 17, numRows, 1).setFormulas(sumFormulas);
+      SpreadsheetApp.flush();
+    }
+    return { ok: true, updated };
+  });
 }
 
 function createQuotaYearSheet(token, yearSuffix) {
   requireBoard_(token);
   const yr = String(yearSuffix || '26').trim();
   if (!/^\d{2}$/.test(yr)) throw new Error('Format d\'any invàlid (ex: 26).');
-  const existing = getSheetByTrimmedName('Ingresos ' + yr);
-  if (existing) return { ok: true, alreadyExists: true };
 
-  const ss = getMasterSpreadsheet();
-  const sheet = ss.insertSheet('Ingresos ' + yr);
-  sheet.getRange('C1').setValue('Ingresos 20' + yr).setFontWeight('bold');
-  const headers = ['Pis', 'Nom', 'Gener', 'Febrer', 'Març', 'Abril', 'Maig', 'Juny', 'Juliol', 'Agost', 'Setembre', 'Octubre', 'Novembre', 'Desembre', '', 'Total'];
-  sheet.getRange(2, 2, 1, headers.length).setValues([headers]).setFontWeight('bold');
+  return withScriptLock_(() => {
+    const existing = getSheetByTrimmedName('Ingresos ' + yr);
+    if (existing) return { ok: true, alreadyExists: true };
 
-  const owners = getOwnerTable_().rows.filter(r => r.pis);
-  owners.forEach((o, i) => {
-    const row = i + 3;
-    sheet.getRange(row, 2).setNumberFormat('@');
-    sheet.getRange(row, 2, 1, 2).setValues([[String(o.pis), `${o.nom} ${o.cognoms}`.trim()]]);
-    sheet.getRange(row, 17).setFormula(`=SUM(D${row}:O${row})`);
+    const ss = getMasterSpreadsheet();
+    const sheet = ss.insertSheet('Ingresos ' + yr);
+    sheet.getRange('C1').setValue('Ingresos 20' + yr).setFontWeight('bold');
+    const headers = ['Pis', 'Nom', 'Gener', 'Febrer', 'Març', 'Abril', 'Maig', 'Juny', 'Juliol', 'Agost', 'Setembre', 'Octubre', 'Novembre', 'Desembre', '', 'Total'];
+    sheet.getRange(2, 2, 1, headers.length).setValues([headers]).setFontWeight('bold');
+
+    const owners = getOwnerTable_().rows.filter(r => r.pis);
+    if (owners.length > 0) {
+      const rowsData = owners.map(o => [String(o.pis), `${o.nom} ${o.cognoms}`.trim()]);
+      const formulas = owners.map((_, i) => [`=SUM(D${i + 3}:O${i + 3})`]);
+      sheet.getRange(3, 2, owners.length, 1).setNumberFormat('@');
+      sheet.getRange(3, 2, owners.length, 2).setValues(rowsData);
+      sheet.getRange(3, 17, owners.length, 1).setFormulas(formulas);
+    }
+    sheet.setFrozenRows(2);
+    SpreadsheetApp.flush();
+    return { ok: true };
   });
-  sheet.setFrozenRows(2);
-  SpreadsheetApp.flush();
-  return { ok: true };
 }
 
 function updateBankMovement(token, idHash, categoria, estat, referencia) {
   requireBoard_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
-  if (!sheet || sheet.getLastRow() < 2) throw new Error('Sense moviments.');
-  const hashes = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
-  const idx = hashes.findIndex(r => String(r[0]) === String(idHash));
-  if (idx === -1) throw new Error('Moviment no trobat.');
-  const row = idx + 2;
-  sheet.getRange(row, 7, 1, 3).setValues([[categoria, estat, referencia]]);
-  SpreadsheetApp.flush();
-  return { ok: true };
+  return withScriptLock_(() => {
+    const sheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
+    if (!sheet || sheet.getLastRow() < 2) throw new Error('Sense moviments.');
+    const hashes = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    const idx = hashes.findIndex(r => String(r[0]) === String(idHash));
+    if (idx === -1) throw new Error('Moviment no trobat.');
+    const row = idx + 2;
+    sheet.getRange(row, 7, 1, 3).setValues([[categoria, estat, referencia]]);
+    SpreadsheetApp.flush();
+    return { ok: true };
+  });
 }
 
 // ---------- MÒDUL 4: REUNIONS I ACTES ----------
@@ -513,11 +555,15 @@ function formatSheetDate_(val) {
   return s;
 }
 
-function getEntityDocumentsList_() {
+function getEntityDocumentsList_(ctx) {
+  if (ctx && ctx.entityDocuments) return ctx.entityDocuments;
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.ACTUACIONS_DOCS);
-  if (!sheet || sheet.getLastRow() < 2) return [];
+  if (!sheet || sheet.getLastRow() < 2) {
+    if (ctx) ctx.entityDocuments = [];
+    return [];
+  }
   const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
-  return vals
+  const list = vals
     .filter(r => r[0])
     .map((r, i) => ({
       rowNumber: i + 2,
@@ -532,11 +578,17 @@ function getEntityDocumentsList_() {
       dataAlta: formatSheetDate_(r[8]),
       pujatPer: String(r[9] || '')
     }));
+  if (ctx) ctx.entityDocuments = list;
+  return list;
 }
 
-function getStructuredReunions_() {
+function getStructuredReunions_(ctx) {
+  if (ctx && ctx.structuredReunions) return ctx.structuredReunions;
   const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
-  if (!rSheet || rSheet.getLastRow() < 2) return [];
+  if (!rSheet || rSheet.getLastRow() < 2) {
+    if (ctx) ctx.structuredReunions = [];
+    return [];
+  }
   const rVals = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 12).getValues();
 
   const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
@@ -565,7 +617,7 @@ function getStructuredReunions_() {
       }));
   }
 
-  const docs = getEntityDocumentsList_();
+  const docs = getEntityDocumentsList_(ctx);
   const docsByEntity = {};
   docs.forEach(d => {
     const key = `${d.tipusEntitat}:${d.idEntitat}`;
@@ -622,6 +674,7 @@ function getStructuredReunions_() {
     if (raw) customOrder = JSON.parse(raw);
   } catch (e) {}
 
+  let finalResult = list;
   if (Array.isArray(customOrder) && customOrder.length > 0) {
     const orderIdx = {};
     customOrder.forEach((id, idx) => { orderIdx[String(id)] = idx; });
@@ -629,20 +682,21 @@ function getStructuredReunions_() {
     const orderedItems = list
       .filter(r => orderIdx[r.idReunio] !== undefined)
       .sort((a, b) => orderIdx[a.idReunio] - orderIdx[b.idReunio]);
-    return newItems.concat(orderedItems);
+    finalResult = newItems.concat(orderedItems);
   }
 
-  return list;
+  if (ctx) ctx.structuredReunions = finalResult;
+  return finalResult;
 }
 
-function getMeetingsData(token) {
+function getMeetingsData(token, ctx) {
   const session = getSession_(token);
   const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0)
     .filter(f => !f.isFolder && f.name !== '_Plantilles');
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
-  const topics = getPendingTopicsList_();
-  const reunions = getStructuredReunions_();
-  const documents = getEntityDocumentsList_();
+  const topics = getPendingTopicsList_(ctx);
+  const reunions = getStructuredReunions_(ctx);
+  const documents = getEntityDocumentsList_(ctx);
 
   let works = [];
   const wSheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
@@ -653,20 +707,16 @@ function getMeetingsData(token) {
       .reverse();
   }
 
-  let recentMovements = [];
-  const mSheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
-  if (mSheet && mSheet.getLastRow() >= 2) {
-    recentMovements = mSheet.getRange(2, 1, mSheet.getLastRow() - 1, 5).getValues()
-      .filter(r => r[0])
-      .slice(-40)
-      .reverse()
-      .map(r => ({
-        idHash: String(r[0]),
-        data: String(r[1] || ''),
-        concepte: String(r[2] || ''),
-        import: Number(r[3]) || 0
-      }));
-  }
+  const recentMovements = getBankMovementsRaw_(ctx)
+    .filter(r => r[0])
+    .slice(-40)
+    .reverse()
+    .map(r => ({
+      idHash: String(r[0]),
+      data: String(r[1] || ''),
+      concepte: String(r[2] || ''),
+      import: Number(r[3]) || 0
+    }));
 
   const reglamentFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.REGLAMENT, 0).filter(f => !f.isFolder);
 
@@ -689,69 +739,94 @@ function getMeetingsData(token) {
   };
 }
 
+function assertMeetingEditable_(idReunio) {
+  if (!idReunio) return;
+  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+  if (!rSheet || rSheet.getLastRow() < 2) return;
+  const vals = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 6).getValues();
+  const row = vals.find(r => String(r[0]) === String(idReunio));
+  if (!row) return;
+  const estat = String(row[5] || '');
+  if (estat === 'Acta_Aprovada' || estat === 'Tancada') {
+    throw new Error('ACTA_LOCKED');
+  }
+}
+
 function saveMeetingsOrder(token, order) {
   requireBoard_(token);
-  const props = PropertiesService.getScriptProperties();
-  const clean = Array.isArray(order) ? order.map(x => String(x || '')).filter(Boolean) : [];
-  if (clean.length === 0) {
-    props.deleteProperty('REUNIONS_ORDER');
-  } else {
-    props.setProperty('REUNIONS_ORDER', JSON.stringify(clean));
-  }
-  return { ok: true };
+  return withScriptLock_(() => {
+    const props = PropertiesService.getScriptProperties();
+    const clean = Array.isArray(order) ? order.map(x => String(x || '')).filter(Boolean) : [];
+    if (clean.length === 0) {
+      props.deleteProperty('REUNIONS_ORDER');
+    } else {
+      props.setProperty('REUNIONS_ORDER', JSON.stringify(clean));
+    }
+    return { ok: true };
+  });
 }
 
 function saveMeeting(token, payload) {
   requireBoard_(token);
-  const ss = getMasterSpreadsheet();
-  const rSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [
-    'ID_Reunio', 'Tipus', 'Data', 'Hora', 'Lloc', 'Estat', 'Assistents',
-    'Doc_Convocatoria_ID', 'Doc_Convocatoria_URL', 'Doc_Acta_ID', 'Doc_Acta_URL', 'Observacions'
-  ]);
-  const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
-    'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
-    'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
-    'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
-  ]);
-
-  const idReunio = String(payload.idReunio || ('REU-' + String(payload.data || '').slice(0, 4) + '-' + Date.now().toString().slice(-4)));
-  const dataStr = String(payload.data || Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'));
-  const tipus = String(payload.tipus || 'Ordinària');
-  const hora = String(payload.hora || '19:00h');
-  const lloc = String(payload.lloc || 'Vestíbul / Escala');
-  const obs = String(payload.observacions || '');
-
-  const existingRows = rSheet.getLastRow() >= 2 ? rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 1).getValues() : [];
-  const idx = existingRows.findIndex(r => String(r[0]) === idReunio);
-
-  if (idx !== -1) {
-    const row = idx + 2;
-    rSheet.getRange(row, 2, 1, 4).setValues([[tipus, dataStr, hora, lloc]]);
-    rSheet.getRange(row, 12).setValue(obs);
-  } else {
-    rSheet.appendRow([
-      idReunio, tipus, dataStr, hora, lloc, 'Esborrany_Convocatoria', '', '', '', '', '', obs
+  return withScriptLock_(() => {
+    const ss = getMasterSpreadsheet();
+    const rSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [
+      'ID_Reunio', 'Tipus', 'Data', 'Hora', 'Lloc', 'Estat', 'Assistents',
+      'Doc_Convocatoria_ID', 'Doc_Convocatoria_URL', 'Doc_Acta_ID', 'Doc_Acta_URL', 'Observacions'
     ]);
-  }
+    const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
+      'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
+      'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
+      'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
+    ]);
 
-  // Afegir punts inicials si s'han passat
-  if (Array.isArray(payload.punts) && payload.punts.length > 0) {
-    payload.punts.forEach((pt, i) => {
-      const titol = String(pt.titol || '').trim();
-      if (!titol) return;
-      const idPunt = 'P-' + Date.now().toString().slice(-5) + '-' + (i + 1);
-      pSheet.appendRow([
-        idPunt, idReunio, i + 1, titol, String(pt.descripcio || ''), String(pt.origenTemaId || ''),
-        'Pendent', '', pt.requereixActuacio === false ? 'No' : 'Sí', 'No fet', '', '', '', '', ''
-      ]);
-      if (pt.origenTemaId) {
-        markTopicStatusById_(pt.origenTemaId, 'Assignat');
+    const dataStr = String(payload.data || Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'));
+    const idReunio = String(payload.idReunio || generateShortId_('REU-' + dataStr.slice(0, 4)));
+    const tipus = String(payload.tipus || 'Ordinària');
+    const hora = String(payload.hora || '19:00h');
+    const lloc = String(payload.lloc || 'Vestíbul / Escala');
+    const obs = String(payload.observacions || '');
+
+    const existingRows = rSheet.getLastRow() >= 2 ? rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 6).getValues() : [];
+    const idx = existingRows.findIndex(r => String(r[0]) === idReunio);
+
+    if (idx !== -1) {
+      const estat = String(existingRows[idx][5] || '');
+      if (estat === 'Acta_Aprovada' || estat === 'Tancada') {
+        throw new Error('ACTA_LOCKED');
       }
-    });
-  }
+      const row = idx + 2;
+      rSheet.getRange(row, 2, 1, 4).setValues([[tipus, dataStr, hora, lloc]]);
+      rSheet.getRange(row, 12).setValue(obs);
+    } else {
+      rSheet.appendRow([
+        idReunio, tipus, dataStr, hora, lloc, 'Esborrany_Convocatoria', '', '', '', '', '', obs
+      ]);
+    }
 
-  SpreadsheetApp.flush();
-  return { ok: true, idReunio };
+    // Afegir punts inicials si s'han passat
+    if (Array.isArray(payload.punts) && payload.punts.length > 0) {
+      const pointRows = [];
+      payload.punts.forEach((pt, i) => {
+        const titol = String(pt.titol || '').trim();
+        if (!titol) return;
+        const idPunt = generateShortId_('P');
+        pointRows.push([
+          idPunt, idReunio, i + 1, titol, String(pt.descripcio || ''), String(pt.origenTemaId || ''),
+          'Pendent', '', pt.requereixActuacio === false ? 'No' : 'Sí', 'No fet', '', '', '', '', ''
+        ]);
+        if (pt.origenTemaId) {
+          markTopicStatusById_(pt.origenTemaId, 'Assignat');
+        }
+      });
+      if (pointRows.length > 0) {
+        pSheet.getRange(pSheet.getLastRow() + 1, 1, pointRows.length, 15).setValues(pointRows);
+      }
+    }
+
+    SpreadsheetApp.flush();
+    return { ok: true, idReunio };
+  });
 }
 
 function markTopicStatusById_(topicId, newStatus) {
@@ -766,249 +841,283 @@ function markTopicStatusById_(topicId, newStatus) {
 
 function saveMeetingPoint(token, payload) {
   requireBoard_(token);
-  const ss = getMasterSpreadsheet();
-  const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
-    'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
-    'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
-    'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
-  ]);
-
   const idReunio = String(payload.idReunio || '');
   if (!idReunio) throw new Error('Falta ID_Reunio');
 
-  if (payload.idPunt) {
-    const ids = pSheet.getLastRow() >= 2 ? pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues() : [];
-    const idx = ids.findIndex(r => String(r[0]) === String(payload.idPunt));
-    if (idx === -1) throw new Error('Punt no trobat.');
-    const row = idx + 2;
-    pSheet.getRange(row, 3, 1, 3).setValues([[
-      Number(payload.ordre) || 1,
-      String(payload.titol || '').trim(),
-      String(payload.descripcio || '').trim()
-    ]]);
-    pSheet.getRange(row, 9).setValue(payload.requereixActuacio === false ? 'No' : 'Sí');
-    pSheet.getRange(row, 11, 1, 2).setValues([[
-      String(payload.responsable || ''),
-      String(payload.dataLimit || '')
-    ]]);
-    if (payload.idActuacioObra !== undefined) {
-      pSheet.getRange(row, 14).setValue(String(payload.idActuacioObra || ''));
-    }
-  } else {
-    let nextOrder = 1;
-    if (pSheet.getLastRow() >= 2) {
-      const existing = pSheet.getRange(2, 2, pSheet.getLastRow() - 1, 2).getValues()
-        .filter(r => String(r[0]) === idReunio);
-      nextOrder = existing.length + 1;
-    }
-    const idPunt = 'P-' + Date.now().toString().slice(-6);
-    pSheet.appendRow([
-      idPunt,
-      idReunio,
-      Number(payload.ordre) || nextOrder,
-      String(payload.titol || '').trim(),
-      String(payload.descripcio || '').trim(),
-      String(payload.origenTemaId || ''),
-      'Pendent',
-      '',
-      payload.requereixActuacio === false ? 'No' : 'Sí',
-      'No fet',
-      String(payload.responsable || ''),
-      String(payload.dataLimit || ''),
-      '',
-      String(payload.idActuacioObra || ''),
-      ''
+  return withScriptLock_(() => {
+    assertMeetingEditable_(idReunio);
+    const ss = getMasterSpreadsheet();
+    const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
+      'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
+      'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
+      'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
     ]);
-    if (payload.origenTemaId) {
-      markTopicStatusById_(payload.origenTemaId, 'Assignat');
+
+    if (payload.idPunt) {
+      const ids = pSheet.getLastRow() >= 2 ? pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues() : [];
+      const idx = ids.findIndex(r => String(r[0]) === String(payload.idPunt));
+      if (idx === -1) throw new Error('Punt no trobat.');
+      const row = idx + 2;
+      pSheet.getRange(row, 3, 1, 3).setValues([[
+        Number(payload.ordre) || 1,
+        String(payload.titol || '').trim(),
+        String(payload.descripcio || '').trim()
+      ]]);
+      pSheet.getRange(row, 9).setValue(payload.requereixActuacio === false ? 'No' : 'Sí');
+      pSheet.getRange(row, 11, 1, 2).setValues([[
+        String(payload.responsable || ''),
+        String(payload.dataLimit || '')
+      ]]);
+      if (payload.idActuacioObra !== undefined) {
+        pSheet.getRange(row, 14).setValue(String(payload.idActuacioObra || ''));
+      }
+    } else {
+      let nextOrder = 1;
+      if (pSheet.getLastRow() >= 2) {
+        const existing = pSheet.getRange(2, 2, pSheet.getLastRow() - 1, 2).getValues()
+          .filter(r => String(r[0]) === idReunio);
+        nextOrder = existing.length + 1;
+      }
+      const idPunt = generateShortId_('P');
+      pSheet.appendRow([
+        idPunt,
+        idReunio,
+        Number(payload.ordre) || nextOrder,
+        String(payload.titol || '').trim(),
+        String(payload.descripcio || '').trim(),
+        String(payload.origenTemaId || ''),
+        'Pendent',
+        '',
+        payload.requereixActuacio === false ? 'No' : 'Sí',
+        'No fet',
+        String(payload.responsable || ''),
+        String(payload.dataLimit || ''),
+        '',
+        String(payload.idActuacioObra || ''),
+        ''
+      ]);
+      if (payload.origenTemaId) {
+        markTopicStatusById_(payload.origenTemaId, 'Assignat');
+      }
     }
-  }
-  SpreadsheetApp.flush();
-  return { ok: true };
+    SpreadsheetApp.flush();
+    return { ok: true };
+  });
 }
 
 function deleteMeetingPoint(token, idPunt) {
   requireBoard_(token);
-  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-  if (!pSheet || pSheet.getLastRow() < 2) return { ok: true };
-  const ids = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues();
-  const idx = ids.findIndex(r => String(r[0]) === String(idPunt));
-  if (idx !== -1) {
-    pSheet.deleteRow(idx + 2);
-  }
-  SpreadsheetApp.flush();
-  return { ok: true };
+  return withScriptLock_(() => {
+    const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+    if (!pSheet || pSheet.getLastRow() < 2) return { ok: true };
+    const rows = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 2).getValues();
+    const idx = rows.findIndex(r => String(r[0]) === String(idPunt));
+    if (idx !== -1) {
+      assertMeetingEditable_(String(rows[idx][1] || ''));
+      pSheet.deleteRow(idx + 2);
+      SpreadsheetApp.flush();
+    }
+    return { ok: true };
+  });
 }
 
 function updatePointDecisionsBatch(token, decisions) {
   requireBoard_(token);
-  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-  if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Sense punts.');
-  const ids = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
+  return withScriptLock_(() => {
+    const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+    if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Sense punts.');
+    const numRows = pSheet.getLastRow() - 1;
+    const allVals = pSheet.getRange(2, 1, numRows, 15).getValues();
+    const ids = allVals.map(r => String(r[0]));
 
-  (decisions || []).forEach(d => {
-    const idx = ids.indexOf(String(d.idPunt));
-    if (idx === -1) return;
-    const row = idx + 2;
-    pSheet.getRange(row, 7, 1, 3).setValues([[
-      String(d.decisio || 'Pendent'),
-      String(d.detallAcord || ''),
-      d.requereixActuacio === false ? 'No' : 'Sí'
-    ]]);
-    if (d.responsable !== undefined) pSheet.getRange(row, 11).setValue(String(d.responsable || ''));
-    if (d.dataLimit !== undefined) pSheet.getRange(row, 12).setValue(String(d.dataLimit || ''));
-    if (d.idActuacioObra !== undefined) pSheet.getRange(row, 14).setValue(String(d.idActuacioObra || ''));
+    const checkedMeetings = new Set();
+    let changed = false;
+    (decisions || []).forEach(d => {
+      const idx = ids.indexOf(String(d.idPunt));
+      if (idx === -1) return;
+      const idReunio = String(allVals[idx][1] || '');
+      if (idReunio && !checkedMeetings.has(idReunio)) {
+        assertMeetingEditable_(idReunio);
+        checkedMeetings.add(idReunio);
+      }
+      allVals[idx][6] = String(d.decisio || 'Pendent');
+      allVals[idx][7] = String(d.detallAcord || '');
+      allVals[idx][8] = d.requereixActuacio === false ? 'No' : 'Sí';
+      if (d.responsable !== undefined) allVals[idx][10] = String(d.responsable || '');
+      if (d.dataLimit !== undefined) allVals[idx][11] = String(d.dataLimit || '');
+      if (d.idActuacioObra !== undefined) allVals[idx][13] = String(d.idActuacioObra || '');
+      changed = true;
+    });
+
+    if (changed) {
+      pSheet.getRange(2, 1, numRows, 15).setValues(allVals);
+      SpreadsheetApp.flush();
+    }
+    return { ok: true };
   });
-  SpreadsheetApp.flush();
-  return { ok: true };
 }
 
 function generateConvocatoriaFromMeeting(token, idReunio) {
   requireBoard_(token);
-  const reunions = getStructuredReunions_();
-  const meeting = reunions.find(r => r.idReunio === String(idReunio));
-  if (!meeting) throw new Error('Reunió no trobada.');
+  return withScriptLock_(() => {
+    const reunions = getStructuredReunions_();
+    const meeting = reunions.find(r => r.idReunio === String(idReunio));
+    if (!meeting) throw new Error('Reunió no trobada.');
 
-  const docRes = generateConvocatoriaFromMeeting_(meeting, meeting.punts);
-  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
-  const newEstat = meeting.estat === 'Esborrany_Convocatoria' ? 'Convocada' : meeting.estat;
-  rSheet.getRange(meeting.rowNumber, 6).setValue(newEstat);
-  rSheet.getRange(meeting.rowNumber, 8, 1, 2).setValues([[docRes.id, docRes.url]]);
-  SpreadsheetApp.flush();
-  return docRes;
+    const docRes = generateConvocatoriaFromMeeting_(meeting, meeting.punts);
+    const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+    const newEstat = meeting.estat === 'Esborrany_Convocatoria' ? 'Convocada' : meeting.estat;
+    rSheet.getRange(meeting.rowNumber, 6).setValue(newEstat);
+    rSheet.getRange(meeting.rowNumber, 8, 1, 2).setValues([[docRes.id, docRes.url]]);
+    SpreadsheetApp.flush();
+    return docRes;
+  });
 }
 
 function transferConvocatoriaToActa(token, payload) {
   requireBoard_(token);
-  const idReunio = String(payload.idReunio || '');
-  const reunions = getStructuredReunions_();
-  const meeting = reunions.find(r => r.idReunio === idReunio);
-  if (!meeting) throw new Error('Reunió no trobada.');
-
-  meeting.assistents = String(payload.assistents || meeting.assistents || '');
-  const docRes = generateActaFromMeeting_(meeting, meeting.punts);
-
-  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
-  rSheet.getRange(meeting.rowNumber, 6, 1, 2).setValues([['Acta_Esborrany', meeting.assistents]]);
-  rSheet.getRange(meeting.rowNumber, 10, 1, 2).setValues([[docRes.id, docRes.url]]);
-
-  // Opcional: retornar punts ajornats a Temes_Pendents o marcar els resolts
-  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-  meeting.punts.forEach(pt => {
-    if (pt.decisio === 'No aprovat' || pt.decisio === 'Ajornat' || !pt.requereixActuacio) {
-      pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
+  return withScriptLock_(() => {
+    const idReunio = String(payload.idReunio || '');
+    const reunions = getStructuredReunions_();
+    const meeting = reunions.find(r => r.idReunio === idReunio);
+    if (!meeting) throw new Error('Reunió no trobada.');
+    if (meeting.estat === 'Acta_Aprovada' || meeting.estat === 'Tancada') {
+      throw new Error('ACTA_LOCKED');
     }
-    if (pt.origenTemaId && pt.decisio === 'Aprovat') {
-      markTopicStatusById_(pt.origenTemaId, 'Resolt');
-    } else if (pt.origenTemaId && pt.decisio === 'Ajornat') {
-      markTopicStatusById_(pt.origenTemaId, 'Obert');
-    }
+
+    meeting.assistents = String(payload.assistents || meeting.assistents || '');
+    const docRes = generateActaFromMeeting_(meeting, meeting.punts);
+
+    const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+    rSheet.getRange(meeting.rowNumber, 6, 1, 2).setValues([['Acta_Esborrany', meeting.assistents]]);
+    rSheet.getRange(meeting.rowNumber, 10, 1, 2).setValues([[docRes.id, docRes.url]]);
+
+    // Opcional: retornar punts ajornats a Temes_Pendents o marcar els resolts
+    const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+    meeting.punts.forEach(pt => {
+      if (pt.decisio === 'No aprovat' || pt.decisio === 'Ajornat' || !pt.requereixActuacio) {
+        pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
+      }
+      if (pt.origenTemaId && pt.decisio === 'Aprovat') {
+        markTopicStatusById_(pt.origenTemaId, 'Resolt');
+      } else if (pt.origenTemaId && pt.decisio === 'Ajornat') {
+        markTopicStatusById_(pt.origenTemaId, 'Obert');
+      }
+    });
+
+    SpreadsheetApp.flush();
+    return docRes;
   });
-
-  SpreadsheetApp.flush();
-  return docRes;
 }
 
 function approveActa(token, idReunio) {
   requireBoard_(token);
-  const reunions = getStructuredReunions_();
-  const meeting = reunions.find(r => r.idReunio === String(idReunio));
-  if (!meeting) throw new Error('Reunió no trobada.');
+  return withScriptLock_(() => {
+    const reunions = getStructuredReunions_();
+    const meeting = reunions.find(r => r.idReunio === String(idReunio));
+    if (!meeting) throw new Error('Reunió no trobada.');
 
-  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
-  rSheet.getRange(meeting.rowNumber, 6).setValue('Acta_Aprovada');
+    const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+    rSheet.getRange(meeting.rowNumber, 6).setValue('Acta_Aprovada');
 
-  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-  meeting.punts.forEach(pt => {
-    if (pt.decisio === 'Aprovat' && pt.requereixActuacio) {
-      if (!pt.estatExecucio || pt.estatExecucio === 'N/A') {
-        pSheet.getRange(pt.rowNumber, 10).setValue('No fet');
+    const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+    meeting.punts.forEach(pt => {
+      if (pt.decisio === 'Aprovat' && pt.requereixActuacio) {
+        if (!pt.estatExecucio || pt.estatExecucio === 'N/A') {
+          pSheet.getRange(pt.rowNumber, 10).setValue('No fet');
+        }
+      } else {
+        pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
       }
-    } else {
-      pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
-    }
-  });
+    });
 
-  SpreadsheetApp.flush();
-  return { ok: true };
+    SpreadsheetApp.flush();
+    return { ok: true };
+  });
 }
 
 function updatePointExecution(token, payload) {
   requireBoard_(token);
-  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-  if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Sense punts.');
-  const ids = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues();
-  const idx = ids.findIndex(r => String(r[0]) === String(payload.idPunt));
-  if (idx === -1) throw new Error('Punt no trobat.');
+  return withScriptLock_(() => {
+    const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+    if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Sense punts.');
+    const ids = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 1).getValues();
+    const idx = ids.findIndex(r => String(r[0]) === String(payload.idPunt));
+    if (idx === -1) throw new Error('Punt no trobat.');
 
-  const row = idx + 2;
-  const estat = String(payload.estatExecucio || 'No fet');
-  pSheet.getRange(row, 10).setValue(estat);
+    const row = idx + 2;
+    const estat = String(payload.estatExecucio || 'No fet');
+    pSheet.getRange(row, 10).setValue(estat);
 
-  if (estat === 'Fet') {
-    const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
-    pSheet.getRange(row, 13).setValue(today);
-  } else {
-    pSheet.getRange(row, 13).setValue('');
-  }
+    if (estat === 'Fet') {
+      const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+      pSheet.getRange(row, 13).setValue(today);
+    } else {
+      pSheet.getRange(row, 13).setValue('');
+    }
 
-  if (payload.responsable !== undefined) pSheet.getRange(row, 11).setValue(String(payload.responsable || ''));
-  if (payload.dataLimit !== undefined) pSheet.getRange(row, 12).setValue(String(payload.dataLimit || ''));
-  if (payload.idActuacioObra !== undefined) pSheet.getRange(row, 14).setValue(String(payload.idActuacioObra || ''));
-  if (payload.notesSeguiment !== undefined) pSheet.getRange(row, 15).setValue(String(payload.notesSeguiment || ''));
+    if (payload.responsable !== undefined) pSheet.getRange(row, 11).setValue(String(payload.responsable || ''));
+    if (payload.dataLimit !== undefined) pSheet.getRange(row, 12).setValue(String(payload.dataLimit || ''));
+    if (payload.idActuacioObra !== undefined) pSheet.getRange(row, 14).setValue(String(payload.idActuacioObra || ''));
+    if (payload.notesSeguiment !== undefined) pSheet.getRange(row, 15).setValue(String(payload.notesSeguiment || ''));
 
-  SpreadsheetApp.flush();
-  return { ok: true };
+    SpreadsheetApp.flush();
+    return { ok: true };
+  });
 }
 
 function linkDocumentToEntity(token, payload) {
   const session = requireBoard_(token);
-  const ss = getMasterSpreadsheet();
-  const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.ACTUACIONS_DOCS, [
-    'ID_Relacio', 'Tipus_Entitat', 'ID_Entitat', 'Tipus_Doc', 'Nom_Doc',
-    'Drive_File_ID', 'URL', 'ID_Moviment_Banc', 'Data_Alta', 'Pujat_Per'
-  ]);
+  return withScriptLock_(() => {
+    const ss = getMasterSpreadsheet();
+    const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.ACTUACIONS_DOCS, [
+      'ID_Relacio', 'Tipus_Entitat', 'ID_Entitat', 'Tipus_Doc', 'Nom_Doc',
+      'Drive_File_ID', 'URL', 'ID_Moviment_Banc', 'Data_Alta', 'Pujat_Per'
+    ]);
 
-  let driveFileId = String(payload.driveFileId || '').trim();
-  let url = String(payload.url || '').trim();
-  if (!driveFileId && url) {
-    const match = url.match(/[-\w]{25,}/);
-    if (match) driveFileId = match[0];
-  }
-  if (driveFileId && !url) {
-    url = 'https://drive.google.com/file/d/' + driveFileId + '/view';
-  }
+    let driveFileId = String(payload.driveFileId || '').trim();
+    let url = String(payload.url || '').trim();
+    if (!driveFileId && url) {
+      const match = url.match(/[-\w]{25,}/);
+      if (match) driveFileId = match[0];
+    }
+    if (driveFileId && !url) {
+      url = 'https://drive.google.com/file/d/' + driveFileId + '/view';
+    }
 
-  const idRelacio = 'DOC-' + Date.now().toString().slice(-6);
-  const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
-  sheet.appendRow([
-    idRelacio,
-    String(payload.tipusEntitat || 'Punt_Reunio'),
-    String(payload.idEntitat || ''),
-    String(payload.tipusDoc || 'Altre'),
-    String(payload.nomDoc || 'Document relacionat').trim(),
-    driveFileId,
-    url,
-    String(payload.idMovimentBanc || ''),
-    today,
-    `${session.pis} (${session.nom})`
-  ]);
+    const idRelacio = generateShortId_('DOC');
+    const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+    sheet.appendRow([
+      idRelacio,
+      String(payload.tipusEntitat || 'Punt_Reunio'),
+      String(payload.idEntitat || ''),
+      String(payload.tipusDoc || 'Altre'),
+      String(payload.nomDoc || 'Document relacionat').trim(),
+      driveFileId,
+      url,
+      String(payload.idMovimentBanc || ''),
+      today,
+      `${session.pis} (${session.nom})`
+    ]);
 
-  SpreadsheetApp.flush();
-  return { ok: true, idRelacio };
+    SpreadsheetApp.flush();
+    return { ok: true, idRelacio };
+  });
 }
 
 function deleteEntityDocument(token, idRelacio) {
   requireBoard_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.ACTUACIONS_DOCS);
-  if (!sheet || sheet.getLastRow() < 2) return { ok: true };
-  const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
-  const idx = ids.findIndex(r => String(r[0]) === String(idRelacio));
-  if (idx !== -1) {
-    sheet.deleteRow(idx + 2);
-  }
-  SpreadsheetApp.flush();
-  return { ok: true };
+  return withScriptLock_(() => {
+    const sheet = getSheetByTrimmedName(CONFIG.SHEETS.ACTUACIONS_DOCS);
+    if (!sheet || sheet.getLastRow() < 2) return { ok: true };
+    const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    const idx = ids.findIndex(r => String(r[0]) === String(idRelacio));
+    if (idx !== -1) {
+      sheet.deleteRow(idx + 2);
+      SpreadsheetApp.flush();
+    }
+    return { ok: true };
+  });
 }
 
 function extractXmlText_(el) {
@@ -1119,126 +1228,136 @@ function parseActaLines_(lines, fileName) {
 function importActaFromDriveDoc(token, fileId) {
   requireBoard_(token);
   const file = DriveApp.getFileById(String(fileId));
-  const ss = getMasterSpreadsheet();
-  const rSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [
-    'ID_Reunio', 'Tipus', 'Data', 'Hora', 'Lloc', 'Estat', 'Assistents',
-    'Doc_Convocatoria_ID', 'Doc_Convocatoria_URL', 'Doc_Acta_ID', 'Doc_Acta_URL', 'Observacions'
-  ]);
-  const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
-    'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
-    'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
-    'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
-  ]);
-
-  if (rSheet.getLastRow() >= 2) {
-    const existingActaIds = rSheet.getRange(2, 10, rSheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
-    if (existingActaIds.includes(file.getId())) {
-      throw new Error('Aquesta acta ja ha estat importada anteriorment.');
-    }
-  }
-
   const lines = extractDocLines_(file);
   const parsed = parseActaLines_(lines, file.getName());
-  const idReunio = 'REU-' + parsed.data.slice(0, 4) + '-' + Date.now().toString().slice(-4);
 
-  // Buscar convocatòria de la mateixa data a la carpeta
-  let convId = '', convUrl = '';
-  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0);
-  const matchConv = convFiles.find(f => !f.isFolder && f.name.includes(parsed.data) && f.name.toLowerCase().includes('convocat'));
-  if (matchConv) {
-    convId = matchConv.id;
-    convUrl = matchConv.url;
-  }
-
-  rSheet.appendRow([
-    idReunio, parsed.tipus, parsed.data, '', 'Comunitat Saturno', 'Acta_Aprovada',
-    parsed.assistents, convId, convUrl, file.getId(), file.getUrl(),
-    'Importada de Drive: ' + file.getName()
-  ]);
-
-  parsed.punts.forEach((pt, i) => {
-    const idPunt = 'P-' + Date.now().toString().slice(-5) + '-' + (i + 1);
-    pSheet.appendRow([
-      idPunt, idReunio, pt.ordre, pt.titol, pt.descripcio, '',
-      pt.decisio, pt.detallAcord, pt.requereixActuacio ? 'Sí' : 'No',
-      pt.requereixActuacio ? 'No fet' : 'N/A', '', '', '', '', ''
+  return withScriptLock_(() => {
+    const ss = getMasterSpreadsheet();
+    const rSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [
+      'ID_Reunio', 'Tipus', 'Data', 'Hora', 'Lloc', 'Estat', 'Assistents',
+      'Doc_Convocatoria_ID', 'Doc_Convocatoria_URL', 'Doc_Acta_ID', 'Doc_Acta_URL', 'Observacions'
     ]);
-  });
+    const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
+      'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
+      'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
+      'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
+    ]);
 
-  SpreadsheetApp.flush();
-  return { ok: true, idReunio, pointsImported: parsed.punts.length };
+    if (rSheet.getLastRow() >= 2) {
+      const existingActaIds = rSheet.getRange(2, 10, rSheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
+      if (existingActaIds.includes(file.getId())) {
+        throw new Error('Aquesta acta ja ha estat importada anteriorment.');
+      }
+    }
+
+    const idReunio = generateShortId_('REU-' + parsed.data.slice(0, 4));
+
+    // Buscar convocatòria de la mateixa data a la carpeta
+    let convId = '', convUrl = '';
+    const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0);
+    const matchConv = convFiles.find(f => !f.isFolder && f.name.includes(parsed.data) && f.name.toLowerCase().includes('convocat'));
+    if (matchConv) {
+      convId = matchConv.id;
+      convUrl = matchConv.url;
+    }
+
+    rSheet.appendRow([
+      idReunio, parsed.tipus, parsed.data, '', 'Comunitat Saturno', 'Acta_Aprovada',
+      parsed.assistents, convId, convUrl, file.getId(), file.getUrl(),
+      'Importada de Drive: ' + file.getName()
+    ]);
+
+    if (parsed.punts.length > 0) {
+      const pointRows = parsed.punts.map(pt => [
+        generateShortId_('P'), idReunio, pt.ordre, pt.titol, pt.descripcio, '',
+        pt.decisio, pt.detallAcord, pt.requereixActuacio ? 'Sí' : 'No',
+        pt.requereixActuacio ? 'No fet' : 'N/A', '', '', '', '', ''
+      ]);
+      pSheet.getRange(pSheet.getLastRow() + 1, 1, pointRows.length, 15).setValues(pointRows);
+    }
+
+    SpreadsheetApp.flush();
+    return { ok: true, idReunio, pointsImported: parsed.punts.length };
+  });
 }
 
 function deleteMeeting(token, idReunio) {
   requireBoard_(token);
-  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
-  if (rSheet && rSheet.getLastRow() >= 2) {
-    const ids = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 1).getValues();
-    const idx = ids.findIndex(r => String(r[0]) === String(idReunio));
-    if (idx !== -1) rSheet.deleteRow(idx + 2);
-  }
-  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-  if (pSheet && pSheet.getLastRow() >= 2) {
-    const pIds = pSheet.getRange(2, 2, pSheet.getLastRow() - 1, 1).getValues();
-    for (let i = pIds.length - 1; i >= 0; i--) {
-      if (String(pIds[i][0]) === String(idReunio)) {
-        pSheet.deleteRow(i + 2);
+  return withScriptLock_(() => {
+    assertMeetingEditable_(idReunio);
+    const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+    if (rSheet && rSheet.getLastRow() >= 2) {
+      const ids = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 1).getValues();
+      const idx = ids.findIndex(r => String(r[0]) === String(idReunio));
+      if (idx !== -1) rSheet.deleteRow(idx + 2);
+    }
+    const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+    if (pSheet && pSheet.getLastRow() >= 2) {
+      const pIds = pSheet.getRange(2, 2, pSheet.getLastRow() - 1, 1).getValues();
+      for (let i = pIds.length - 1; i >= 0; i--) {
+        if (String(pIds[i][0]) === String(idReunio)) {
+          pSheet.deleteRow(i + 2);
+        }
       }
     }
-  }
-  SpreadsheetApp.flush();
-  return { ok: true };
+    SpreadsheetApp.flush();
+    return { ok: true };
+  });
 }
 
 function savePendingTopic(token, payload) {
   const session = getSession_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
-  const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+  return withScriptLock_(() => {
+    const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
+    const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
 
-  if (payload.rowNumber && session.isBoard) {
-    sheet.getRange(Number(payload.rowNumber), 3, 1, 5).setValues([[
-      String(payload.titol || '').trim(),
-      String(payload.detall || '').trim(),
-      String(payload.proposatPer || session.pis).trim(),
-      String(payload.estat || 'Obert').trim(),
-      String(payload.prioritat || 'Mitjana').trim()
-    ]]);
-  } else {
-    const id = 'T-' + Date.now().toString().slice(-5);
-    sheet.appendRow([
-      id,
-      nowStr,
-      String(payload.titol || '').trim(),
-      String(payload.detall || '').trim(),
-      `${session.pis} (${session.nom})`,
-      'Obert',
-      session.isBoard ? (payload.prioritat || 'Mitjana') : 'Proposta veí'
-    ]);
-  }
-  SpreadsheetApp.flush();
-  return { ok: true };
+    if (payload.rowNumber && session.isBoard) {
+      sheet.getRange(Number(payload.rowNumber), 3, 1, 5).setValues([[
+        String(payload.titol || '').trim(),
+        String(payload.detall || '').trim(),
+        String(payload.proposatPer || session.pis).trim(),
+        String(payload.estat || 'Obert').trim(),
+        String(payload.prioritat || 'Mitjana').trim()
+      ]]);
+    } else {
+      const id = generateShortId_('T');
+      sheet.appendRow([
+        id,
+        nowStr,
+        String(payload.titol || '').trim(),
+        String(payload.detall || '').trim(),
+        `${session.pis} (${session.nom})`,
+        'Obert',
+        session.isBoard ? (payload.prioritat || 'Mitjana') : 'Proposta veí'
+      ]);
+    }
+    SpreadsheetApp.flush();
+    return { ok: true };
+  });
 }
 
 function deletePendingTopic(token, rowNumber) {
   requireBoard_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
-  const rn = Number(rowNumber);
-  if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
-    sheet.deleteRow(rn);
-    SpreadsheetApp.flush();
-  }
-  return { ok: true };
+  return withScriptLock_(() => {
+    const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
+    const rn = Number(rowNumber);
+    if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
+      sheet.deleteRow(rn);
+      SpreadsheetApp.flush();
+    }
+    return { ok: true };
+  });
 }
 
 // ---------- MÒDUL 5: OBRES I ITE ----------
 
-function getWorksData(token) {
+function getWorksData(token, ctx) {
   const session = getSession_(token);
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
 
   // Creuar punts d'acta vinculats a cada obra
   const pointsByWorkId = {};
-  const reunions = getStructuredReunions_();
+  const reunions = getStructuredReunions_(ctx);
   reunions.forEach(r => {
     (r.punts || []).forEach(p => {
       const rawIds = String(p.idActuacioObra || '');
@@ -1261,14 +1380,11 @@ function getWorksData(token) {
   });
 
   // Creuar moviments bancaris vinculats via Actuacions_Documents
-  const documents = getEntityDocumentsList_().filter(d => d.tipusEntitat === 'Obra_Reforma');
+  const documents = getEntityDocumentsList_(ctx).filter(d => d.tipusEntitat === 'Obra_Reforma');
   const movAmountsByHash = {};
-  const mSheet = getSheetByTrimmedName(CONFIG.SHEETS.MOVIMENTS_BANC);
-  if (mSheet && mSheet.getLastRow() >= 2) {
-    mSheet.getRange(2, 1, mSheet.getLastRow() - 1, 4).getValues().forEach(r => {
-      if (r[0]) movAmountsByHash[String(r[0])] = Number(r[3]) || 0;
-    });
-  }
+  getBankMovementsRaw_(ctx).forEach(r => {
+    if (r[0]) movAmountsByHash[String(r[0])] = Number(r[3]) || 0;
+  });
   const bankTotalByWorkId = {};
   documents.forEach(d => {
     if (d.idMovimentBanc && movAmountsByHash[d.idMovimentBanc] !== undefined) {
@@ -1353,51 +1469,53 @@ function syncPointsDoneForWork_(workId) {
 
 function saveWorkItem(token, payload) {
   requireBoard_(token);
-  const ss = getMasterSpreadsheet();
-  const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REFORMES, [
-    'ID', 'Any', 'Titol', 'Descripcio', 'Proveidor', 'Pressupost_EUR', 'Import_Final_EUR', 'Estat', 'Enllac_Drive', 'Data_Actualitzacio'
-  ]);
-  const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
-  const estat = String(payload.estat || 'Pressupost');
-  let workId = '';
-
-  if (payload.rowNumber) {
-    const rn = Number(payload.rowNumber);
-    workId = String(sheet.getRange(rn, 1).getValue() || '');
-    sheet.getRange(rn, 2, 1, 9).setValues([[
-      payload.any,
-      payload.titol,
-      payload.descripcio || '',
-      payload.proveidor || '',
-      Number(payload.pressupost) || 0,
-      Number(payload.importFinal) || 0,
-      estat,
-      payload.enllac || '',
-      nowStr
-    ]]);
-  } else {
-    workId = 'OBR-' + Date.now().toString().slice(-5);
-    sheet.appendRow([
-      workId,
-      payload.any || String(new Date().getFullYear()),
-      payload.titol,
-      payload.descripcio || '',
-      payload.proveidor || '',
-      Number(payload.pressupost) || 0,
-      Number(payload.importFinal) || 0,
-      estat,
-      payload.enllac || '',
-      nowStr
+  return withScriptLock_(() => {
+    const ss = getMasterSpreadsheet();
+    const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REFORMES, [
+      'ID', 'Any', 'Titol', 'Descripcio', 'Proveidor', 'Pressupost_EUR', 'Import_Final_EUR', 'Estat', 'Enllac_Drive', 'Data_Actualitzacio'
     ]);
-  }
+    const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+    const estat = String(payload.estat || 'Pressupost');
+    let workId = '';
 
-  let syncedPoints = 0;
-  if ((estat === 'Finalitzat' || estat === 'Pagat') && payload.syncLinkedPoints !== false && workId) {
-    syncedPoints = syncPointsDoneForWork_(workId);
-  }
+    if (payload.rowNumber) {
+      const rn = Number(payload.rowNumber);
+      workId = String(sheet.getRange(rn, 1).getValue() || '');
+      sheet.getRange(rn, 2, 1, 9).setValues([[
+        payload.any,
+        payload.titol,
+        payload.descripcio || '',
+        payload.proveidor || '',
+        Number(payload.pressupost) || 0,
+        Number(payload.importFinal) || 0,
+        estat,
+        payload.enllac || '',
+        nowStr
+      ]]);
+    } else {
+      workId = generateShortId_('OBR');
+      sheet.appendRow([
+        workId,
+        payload.any || String(new Date().getFullYear()),
+        payload.titol,
+        payload.descripcio || '',
+        payload.proveidor || '',
+        Number(payload.pressupost) || 0,
+        Number(payload.importFinal) || 0,
+        estat,
+        payload.enllac || '',
+        nowStr
+      ]);
+    }
 
-  SpreadsheetApp.flush();
-  return { ok: true, id: workId, syncedPoints };
+    let syncedPoints = 0;
+    if ((estat === 'Finalitzat' || estat === 'Pagat') && payload.syncLinkedPoints !== false && workId) {
+      syncedPoints = syncPointsDoneForWork_(workId);
+    }
+
+    SpreadsheetApp.flush();
+    return { ok: true, id: workId, syncedPoints };
+  });
 }
 
 function createWorkFromPoint(token, payload) {
@@ -1405,70 +1523,74 @@ function createWorkFromPoint(token, payload) {
   const idPunt = typeof payload === 'string' ? payload : String((payload && payload.idPunt) || '');
   if (!idPunt) throw new Error('Falta ID_Punt');
 
-  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-  if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Punt no trobat.');
-  const pVals = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 15).getValues();
-  const idx = pVals.findIndex(r => String(r[0]) === idPunt);
-  if (idx === -1) throw new Error('Punt no trobat.');
+  return withScriptLock_(() => {
+    const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+    if (!pSheet || pSheet.getLastRow() < 2) throw new Error('Punt no trobat.');
+    const pVals = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 15).getValues();
+    const idx = pVals.findIndex(r => String(r[0]) === idPunt);
+    if (idx === -1) throw new Error('Punt no trobat.');
 
-  const pRow = pVals[idx];
-  const existingWorkId = String(pRow[13] || '').trim();
-  if (existingWorkId) {
-    return { ok: true, id: existingWorkId, alreadyLinked: true };
-  }
-
-  const idReunio = String(pRow[1] || '');
-  let meetingYear = String(new Date().getFullYear());
-  let docActaUrl = '';
-  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
-  if (rSheet && rSheet.getLastRow() >= 2 && idReunio) {
-    const rVals = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 12).getValues();
-    const mRow = rVals.find(r => String(r[0]) === idReunio);
-    if (mRow) {
-      const mDate = formatSheetDate_(mRow[2]);
-      if (/^\d{4}/.test(mDate)) meetingYear = mDate.slice(0, 4);
-      docActaUrl = String(mRow[10] || '');
+    const pRow = pVals[idx];
+    const existingWorkId = String(pRow[13] || '').trim();
+    if (existingWorkId) {
+      return { ok: true, id: existingWorkId, alreadyLinked: true };
     }
-  }
 
-  const decisio = String(pRow[6] || 'Pendent');
-  const defaultEstat = (payload && payload.estat) ? String(payload.estat) : (decisio === 'Aprovat' ? 'Aprovat' : 'Pressupost');
-  const ss = getMasterSpreadsheet();
-  const wSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REFORMES, [
-    'ID', 'Any', 'Titol', 'Descripcio', 'Proveidor', 'Pressupost_EUR', 'Import_Final_EUR', 'Estat', 'Enllac_Drive', 'Data_Actualitzacio'
-  ]);
-  const workId = 'OBR-' + Date.now().toString().slice(-5);
-  const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
-  const titol = String(pRow[3] || '').trim();
-  const descripcio = String(pRow[7] || pRow[4] || '').trim();
+    const idReunio = String(pRow[1] || '');
+    let meetingYear = String(new Date().getFullYear());
+    let docActaUrl = '';
+    const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+    if (rSheet && rSheet.getLastRow() >= 2 && idReunio) {
+      const rVals = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 12).getValues();
+      const mRow = rVals.find(r => String(r[0]) === idReunio);
+      if (mRow) {
+        const mDate = formatSheetDate_(mRow[2]);
+        if (/^\d{4}/.test(mDate)) meetingYear = mDate.slice(0, 4);
+        docActaUrl = String(mRow[10] || '');
+      }
+    }
 
-  wSheet.appendRow([
-    workId,
-    meetingYear,
-    titol,
-    descripcio,
-    String((payload && payload.proveidor) || ''),
-    Number((payload && payload.pressupost) || 0),
-    0,
-    defaultEstat,
-    docActaUrl,
-    nowStr
-  ]);
+    const decisio = String(pRow[6] || 'Pendent');
+    const defaultEstat = (payload && payload.estat) ? String(payload.estat) : (decisio === 'Aprovat' ? 'Aprovat' : 'Pressupost');
+    const ss = getMasterSpreadsheet();
+    const wSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REFORMES, [
+      'ID', 'Any', 'Titol', 'Descripcio', 'Proveidor', 'Pressupost_EUR', 'Import_Final_EUR', 'Estat', 'Enllac_Drive', 'Data_Actualitzacio'
+    ]);
+    const workId = generateShortId_('OBR');
+    const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+    const titol = String(pRow[3] || '').trim();
+    const descripcio = String(pRow[7] || pRow[4] || '').trim();
 
-  pSheet.getRange(idx + 2, 14).setValue(workId);
-  SpreadsheetApp.flush();
-  return { ok: true, id: workId, titol };
+    wSheet.appendRow([
+      workId,
+      meetingYear,
+      titol,
+      descripcio,
+      String((payload && payload.proveidor) || ''),
+      Number((payload && payload.pressupost) || 0),
+      0,
+      defaultEstat,
+      docActaUrl,
+      nowStr
+    ]);
+
+    pSheet.getRange(idx + 2, 14).setValue(workId);
+    SpreadsheetApp.flush();
+    return { ok: true, id: workId, titol };
+  });
 }
 
 function deleteWorkItem(token, rowNumber) {
   requireBoard_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
-  const rn = Number(rowNumber);
-  if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
-    sheet.deleteRow(rn);
-    SpreadsheetApp.flush();
-  }
-  return { ok: true };
+  return withScriptLock_(() => {
+    const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
+    const rn = Number(rowNumber);
+    if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
+      sheet.deleteRow(rn);
+      SpreadsheetApp.flush();
+    }
+    return { ok: true };
+  });
 }
 
 // ---------- MÒDUL 6: SERVEIS ----------
@@ -1583,10 +1705,12 @@ function getServicesData(token) {
 
 function saveServicesOrder(token, order) {
   requireBoard_(token);
-  const clean = Array.isArray(order) ? order.map(x => String(x || '')).filter(Boolean) : [];
-  PropertiesService.getScriptProperties().setProperty('SERVEIS_ORDER', JSON.stringify(clean));
-  syncServicesSheetsOrder_(clean);
-  return { ok: true };
+  return withScriptLock_(() => {
+    const clean = Array.isArray(order) ? order.map(x => String(x || '')).filter(Boolean) : [];
+    PropertiesService.getScriptProperties().setProperty('SERVEIS_ORDER', JSON.stringify(clean));
+    syncServicesSheetsOrder_(clean);
+    return { ok: true };
+  });
 }
 
 function syncServicesSheetsOrder_(order) {
@@ -1633,73 +1757,77 @@ function syncServicesSheetsOrder_(order) {
 
 function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, deleteRow) {
   requireBoard_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
-  const rn = Number(rowNumber);
-  if (deleteRow && rn >= 2) {
-    sheet.deleteRow(rn);
-    return { ok: true };
-  }
-  if (rn >= 2) {
-    if (seccio !== undefined && clau !== undefined) {
-      sheet.getRange(rn, 1, 1, 4).setValues([[String(seccio || '').trim(), String(clau || '').trim(), String(valor || ''), String(notes || '')]]);
-    } else {
-      sheet.getRange(rn, 3, 1, 2).setValues([[String(valor || ''), String(notes || '')]]);
+  return withScriptLock_(() => {
+    const sheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
+    const rn = Number(rowNumber);
+    if (deleteRow && rn >= 2) {
+      sheet.deleteRow(rn);
+      return { ok: true };
     }
-  } else {
-    sheet.appendRow([String(seccio || 'Neteja').trim(), String(clau || '').trim(), String(valor || ''), String(notes || '')]);
-  }
-  try {
-    const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
-    syncServicesSheetsOrder_(rawOrder ? JSON.parse(rawOrder) : []);
-  } catch (e) {}
-  return { ok: true };
+    if (rn >= 2) {
+      if (seccio !== undefined && clau !== undefined) {
+        sheet.getRange(rn, 1, 1, 4).setValues([[String(seccio || '').trim(), String(clau || '').trim(), String(valor || ''), String(notes || '')]]);
+      } else {
+        sheet.getRange(rn, 3, 1, 2).setValues([[String(valor || ''), String(notes || '')]]);
+      }
+    } else {
+      sheet.appendRow([String(seccio || 'Neteja').trim(), String(clau || '').trim(), String(valor || ''), String(notes || '')]);
+    }
+    try {
+      const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
+      syncServicesSheetsOrder_(rawOrder ? JSON.parse(rawOrder) : []);
+    } catch (e) {}
+    return { ok: true };
+  });
 }
 
 function saveProviderRow(token, data) {
   requireBoard_(token);
-  const ss = getMasterSpreadsheet();
-  const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.SERVEIS_CONFIG, [
-    'Seccio', 'Clau', 'Valor', 'Notes'
-  ]);
+  return withScriptLock_(() => {
+    const ss = getMasterSpreadsheet();
+    const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.SERVEIS_CONFIG, [
+      'Seccio', 'Clau', 'Valor', 'Notes'
+    ]);
 
-  if (data && data.deleteSection && data.seccio) {
-    const targetSec = String(data.seccio).trim();
-    if (sheet.getLastRow() >= 2) {
-      const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
-      for (let i = vals.length - 1; i >= 0; i--) {
-        if (String(vals[i][0] || '').trim() === targetSec) {
-          sheet.deleteRow(i + 2);
+    if (data && data.deleteSection && data.seccio) {
+      const targetSec = String(data.seccio).trim();
+      if (sheet.getLastRow() >= 2) {
+        const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+        for (let i = vals.length - 1; i >= 0; i--) {
+          if (String(vals[i][0] || '').trim() === targetSec) {
+            sheet.deleteRow(i + 2);
+          }
         }
       }
+      SpreadsheetApp.flush();
+      return { ok: true };
     }
-    SpreadsheetApp.flush();
+
+    const servei = String((data && data.servei) || '').trim();
+    const nom = String((data && data.nom) || '').trim();
+    const telefon = String((data && data.telefon) || '').trim();
+    const notes = String((data && data.notes) || '').trim();
+    if (!servei) throw new Error('Falta el nom del servei.');
+
+    const rows = [[servei, 'Empresa_Persona', nom, '']];
+    if (telefon) rows.push([servei, 'Telefon', telefon, '']);
+    if (notes) rows.push([servei, 'Notes', notes, '']);
+    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+
+    try {
+      const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
+      syncServicesSheetsOrder_(rawOrder ? JSON.parse(rawOrder) : []);
+    } catch (e) {}
     return { ok: true };
-  }
-
-  const servei = String((data && data.servei) || '').trim();
-  const nom = String((data && data.nom) || '').trim();
-  const telefon = String((data && data.telefon) || '').trim();
-  const notes = String((data && data.notes) || '').trim();
-  if (!servei) throw new Error('Falta el nom del servei.');
-
-  const rows = [[servei, 'Empresa_Persona', nom, '']];
-  if (telefon) rows.push([servei, 'Telefon', telefon, '']);
-  if (notes) rows.push([servei, 'Notes', notes, '']);
-  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
-
-  try {
-    const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
-    syncServicesSheetsOrder_(rawOrder ? JSON.parse(rawOrder) : []);
-  } catch (e) {}
-  return { ok: true };
+  });
 }
 
 // ---------- MÒDUL 7: ADMINISTRACIÓ (NOMÉS JUNTA) ----------
 
-function getAdminData(token) {
+function getAdminData(token, ctx) {
   requireBoard_(token);
-  const table = getOwnerTable_();
-  const resMap = getResidentsMap_();
+  const table = getOwnerTable_(ctx);
+  const resMap = getResidentsMap_(ctx);
   const ss = getMasterSpreadsheet();
   return {
     ok: true,
@@ -1722,31 +1850,34 @@ function getAdminData(token) {
 
 function saveAdminOwner(token, payload) {
   requireBoard_(token);
-  const table = getOwnerTable_();
   const row = Number(payload.rowNumber);
   if (!row) throw new Error('Fila no vàlida.');
 
-  if (table.colMap['Rol'] !== undefined && payload.rol !== undefined) {
-    table.sheet.getRange(row, table.colMap['Rol'] + 1).setValue(payload.rol);
-  }
-  if (table.colMap['Actiu'] !== undefined && payload.actiu !== undefined) {
-    table.sheet.getRange(row, table.colMap['Actiu'] + 1).setValue(payload.actiu);
-  }
-  if (table.colMap['Correu'] !== undefined && payload.correu !== undefined) {
-    table.sheet.getRange(row, table.colMap['Correu'] + 1).setValue(String(payload.correu).trim());
-  }
-  if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
-    table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
-  }
-  if (table.colMap['PIN_Hash'] !== undefined && payload.resetPin) {
-    table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(hashText_(String(payload.resetPin).trim()));
-  }
-  if (payload.resident !== undefined) {
-    const ownerRow = table.rows.find(r => r.rowNumber === row);
-    const pis = (ownerRow && ownerRow.pis) || payload.pis;
-    if (pis) upsertResidentByPis_(pis, payload.resident);
-  }
-  return { ok: true };
+  return withScriptLock_(() => {
+    const table = getOwnerTable_();
+
+    if (table.colMap['Rol'] !== undefined && payload.rol !== undefined) {
+      table.sheet.getRange(row, table.colMap['Rol'] + 1).setValue(payload.rol);
+    }
+    if (table.colMap['Actiu'] !== undefined && payload.actiu !== undefined) {
+      table.sheet.getRange(row, table.colMap['Actiu'] + 1).setValue(payload.actiu);
+    }
+    if (table.colMap['Correu'] !== undefined && payload.correu !== undefined) {
+      table.sheet.getRange(row, table.colMap['Correu'] + 1).setValue(String(payload.correu).trim());
+    }
+    if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
+      table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
+    }
+    if (table.colMap['PIN_Hash'] !== undefined && payload.resetPin) {
+      table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(createSaltedPinHash_(String(payload.resetPin).trim()));
+    }
+    if (payload.resident !== undefined) {
+      const ownerRow = table.rows.find(r => r.rowNumber === row);
+      const pis = (ownerRow && ownerRow.pis) || payload.pis;
+      if (pis) upsertResidentByPis_(pis, payload.resident);
+    }
+    return { ok: true };
+  });
 }
 
 /**
@@ -1754,15 +1885,16 @@ function saveAdminOwner(token, payload) {
  */
 function bootstrapAll(token) {
   const session = getSession_(token);
+  const ctx = {};
   return {
     ok: true,
-    dashboard: getDashboardData(token),
-    myflat: getMyProfile(token),
-    treasury: getTreasuryData(token, '26'),
-    meetings: getMeetingsData(token),
-    works: getWorksData(token),
+    dashboard: getDashboardData(token, ctx),
+    myflat: getMyProfile(token, ctx),
+    treasury: getTreasuryData(token, '26', ctx),
+    meetings: getMeetingsData(token, ctx),
+    works: getWorksData(token, ctx),
     services: getServicesData(token),
-    admin: session.isBoard ? getAdminData(token) : null
+    admin: session.isBoard ? getAdminData(token, ctx) : null
   };
 }
 

@@ -154,6 +154,16 @@ function saveDataCache_() {
   try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
 }
 
+function invalidateCaches_(sections, opts) {
+  (sections || []).forEach(sec => {
+    if (window.STATE.cache) delete window.STATE.cache[sec];
+  });
+  saveDataCache_();
+  if (opts && Array.isArray(opts.refresh)) {
+    opts.refresh.forEach(sec => silentRefresh_(sec));
+  }
+}
+
 function showToast(msg, type = 'info') {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -940,9 +950,8 @@ async function saveMyResident(form) {
     await callApi('saveMyResident', window.STATE.token, payload);
     if (window.STATE.cache.myflat) {
       window.STATE.cache.myflat.resident = payload;
-      saveDataCache_();
     }
-    delete window.STATE.cache.admin;
+    invalidateCaches_(['admin']);
     showToast(t('savedOk'), 'ok');
   } catch (err) {
     onGasError(err);
@@ -954,21 +963,33 @@ async function saveMyResident(form) {
 async function saveMyFlat(form) {
   const btn = document.getElementById('btn-save-myflat');
   if (btn) { btn.disabled = true; btn.textContent = t('saving'); }
+  const nom = document.getElementById('pf-nom').value.trim();
+  const cognoms = document.getElementById('pf-cognoms').value.trim();
+  const telefon = document.getElementById('pf-tel').value.trim();
   const newPin = document.getElementById('pf-pin').value;
   try {
     await callApi('updateMyProfile', window.STATE.token, {
-      nom: document.getElementById('pf-nom').value,
-      cognoms: document.getElementById('pf-cognoms').value,
-      telefon: document.getElementById('pf-tel').value,
+      nom,
+      cognoms,
+      telefon,
       newPin
     });
     document.getElementById('pf-pin').value = '';
-    if (newPin && window.STATE.session) {
-      window.STATE.session.hasPin = true;
-      window._otpRequested = false;
+    if (window.STATE.session) {
+      window.STATE.session.nom = nom;
+      window.STATE.session.cognoms = cognoms;
+      if (newPin) {
+        window.STATE.session.hasPin = true;
+        window._otpRequested = false;
+      }
+      const badge = document.getElementById('user-badge');
+      if (badge) badge.textContent = `${window.STATE.session.pis || ''} · ${nom} (${tVal(window.STATE.session.rol)})`;
       try { localStorage.setItem('cs_sess', JSON.stringify({ token: window.STATE.token, session: window.STATE.session })); } catch (e) {}
     }
-    delete window.STATE.cache.myflat;
+    if (window.STATE.cache.myflat && window.STATE.cache.myflat.owner) {
+      Object.assign(window.STATE.cache.myflat.owner, { nom, cognoms, telefon });
+    }
+    invalidateCaches_(['admin']);
     showToast(t('savedOk'), 'ok');
   } catch (err) {
     showToast(tErr(err.message), 'error');
@@ -1352,8 +1373,10 @@ async function quickUpdateMovement(idHash, newCat, newStat) {
   const movs = (window.STATE.cache.treasury && window.STATE.cache.treasury.movements) || [];
   const target = movs.find(x => x.idHash === idHash);
   if (!target) return;
-  const categoria = newCat !== null ? newCat : target.categoria;
-  const estat = newStat !== null ? newStat : target.estat;
+  const prevCat = target.categoria;
+  const prevStat = target.estat;
+  const categoria = newCat !== null ? newCat : prevCat;
+  const estat = newStat !== null ? newStat : prevStat;
   const referencia = target.referencia || '';
 
   target.categoria = categoria;
@@ -1368,6 +1391,13 @@ async function quickUpdateMovement(idHash, newCat, newStat) {
     await callApi('updateBankMovement', window.STATE.token, idHash, categoria, estat, referencia);
     showToast(t('savedOk'), 'ok');
   } catch (err) {
+    target.categoria = prevCat;
+    target.estat = prevStat;
+    if (window.STATE.cache.dashboard && window.STATE.cache.dashboard.bank) {
+      window.STATE.cache.dashboard.bank.pendingReview = movs.filter(x => String(x.estat || '').toLowerCase().includes('pendent')).length;
+    }
+    saveDataCache_();
+    updateTreasuryMovsTable_();
     onGasError(err);
   }
 }
@@ -1488,6 +1518,7 @@ async function submitQuotaEdit_(yr, rowNumber, colIndex) {
   try {
     await callApi('updateQuotaCell', window.STATE.token, yr, rowNumber, colIndex, val);
     closeModal();
+    invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
     loadTreasury(yr);
   } catch (err) {
@@ -1582,6 +1613,7 @@ async function submitBatchQuotas_(yr) {
   try {
     await callApi('updateQuotaColumnBatch', window.STATE.token, yr, colIndex, entries);
     closeModal();
+    invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
     loadTreasury(yr);
   } catch (err) {
@@ -1594,6 +1626,7 @@ async function createQuotaYear_(yr) {
   showToast(t('loading'));
   try {
     await callApi('createQuotaYearSheet', window.STATE.token, yr);
+    invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
     loadTreasury(yr);
   } catch (err) { onGasError(err); }
@@ -1660,7 +1693,7 @@ function uploadBankCsv(btn) {
     try {
       const res = await callApi('importCaixaBankCsvText', window.STATE.token, e.target.result);
       showToast(t('importedSummary').replace('{ins}', res.inserted).replace('{dup}', res.duplicates), 'ok');
-      delete window.STATE.cache.dashboard;
+      invalidateCaches_(['dashboard']);
       navigate('treasury', true);
     } catch (err) {
       if (btn) btn.disabled = false;
@@ -1676,7 +1709,7 @@ async function syncBankFolder(btn) {
   try {
     const res = await callApi('processPendingBankFolder', window.STATE.token);
     showToast(t('folderSyncedSummary').replace('{files}', res.filesProcessed).replace('{ins}', res.totalInserted).replace('{dup}', res.totalDuplicates), 'ok');
-    delete window.STATE.cache.dashboard;
+    invalidateCaches_(['dashboard']);
     navigate('treasury', true);
   } catch (err) {
     if (btn) btn.disabled = false;
@@ -1694,10 +1727,7 @@ async function loadMeetings() {
 }
 
 function invalidateMeetingsCache_() {
-  delete window.STATE.cache.meetings;
-  delete window.STATE.cache.dashboard;
-  delete window.STATE.cache.works;
-  saveDataCache_();
+  invalidateCaches_(['meetings', 'dashboard', 'works']);
 }
 
 function recalcMeetingStats_(r) {
@@ -1715,25 +1745,24 @@ function recalcMeetingStats_(r) {
 }
 
 function silentRefresh_(section) {
-  if (section === 'meetings') {
-    callApi('getMeetingsData', window.STATE.token).then(res => {
-      window.STATE.cache.meetings = res;
-      saveDataCache_();
-      if (window.STATE.activeNav === 'meetings') renderMeetings_(res);
-    }).catch(() => {});
-  } else if (section === 'dashboard') {
-    callApi('getDashboardData', window.STATE.token).then(res => {
-      window.STATE.cache.dashboard = res;
-      saveDataCache_();
-      if (window.STATE.activeNav === 'dashboard') renderDashboard_(res);
-    }).catch(() => {});
-  } else if (section === 'works') {
-    callApi('getWorksData', window.STATE.token).then(res => {
-      window.STATE.cache.works = res;
-      saveDataCache_();
-      if (window.STATE.activeNav === 'works') renderWorks_(res);
-    }).catch(() => {});
-  }
+  const map = {
+    dashboard: ['getDashboardData', renderDashboard_],
+    myflat: ['getMyProfile', renderMyFlat_],
+    treasury: ['getTreasuryData', renderTreasury_],
+    meetings: ['getMeetingsData', renderMeetings_],
+    works: ['getWorksData', renderWorks_],
+    services: ['getServicesData', renderServices_],
+    admin: ['getAdminData', renderAdmin_]
+  };
+  const entry = map[section];
+  if (!entry) return;
+  const [action, renderer] = entry;
+  const args = section === 'treasury' ? [window.STATE.token, (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || '26'] : [window.STATE.token];
+  callApi(action, ...args).then(res => {
+    window.STATE.cache[section] = res;
+    saveDataCache_();
+    if (window.STATE.activeNav === section) renderer(res);
+  }).catch(() => {});
 }
 
 function decisionBadge_(dec) {
@@ -3039,8 +3068,7 @@ async function submitWork(rowNumber) {
     await callApi('saveWorkItem', window.STATE.token, payload);
     closeModal();
     showToast(t('savedOk'), 'ok');
-    delete window.STATE.cache.dashboard;
-    invalidateMeetingsCache_();
+    invalidateCaches_(['dashboard', 'meetings']);
     navigate('works', true);
   } catch (err) {
     setModalBusy(false);
@@ -3053,7 +3081,7 @@ function runDeleteWork(rowNumber) {
     try {
       await callApi('deleteWorkItem', window.STATE.token, rowNumber);
       showToast(t('savedOk'), 'ok');
-      delete window.STATE.cache.dashboard;
+      invalidateCaches_(['dashboard', 'meetings']);
       navigate('works', true);
     } catch (err) { onGasError(err); }
   });
@@ -3422,6 +3450,7 @@ function deleteServiceSection(seccio) {
   openConfirmModal(t('confirmDelete'), async () => {
     try {
       await callApi('saveProviderRow', window.STATE.token, { deleteSection: true, seccio });
+      invalidateCaches_(['dashboard']);
       showToast(t('savedOk'), 'ok');
       navigate('services', true);
     } catch (err) { onGasError(err); }
@@ -3437,6 +3466,7 @@ async function submitServiceEdit(rowNumber) {
   try {
     await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, valor, notes, seccio, clau, false);
     closeModal();
+    invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
     navigate('services', true);
   } catch (err) {
@@ -3449,6 +3479,7 @@ function deleteServiceField(rowNumber) {
   openConfirmModal(t('confirmDelete'), async () => {
     try {
       await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, '', '', '', '', true);
+      invalidateCaches_(['dashboard']);
       showToast(t('savedOk'), 'ok');
       navigate('services', true);
     } catch (err) { onGasError(err); }
@@ -3487,6 +3518,7 @@ async function submitProviderEdit(rowNumber) {
   try {
     await callApi('saveProviderRow', window.STATE.token, data);
     closeModal();
+    invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
     navigate('services', true);
   } catch (err) {
@@ -3499,6 +3531,7 @@ function deleteProviderRow(rowNumber) {
   openConfirmModal(t('confirmDelete'), async () => {
     try {
       await callApi('saveProviderRow', window.STATE.token, { rowNumber, deleteRow: true });
+      invalidateCaches_(['dashboard']);
       showToast(t('savedOk'), 'ok');
       navigate('services', true);
     } catch (err) { onGasError(err); }
@@ -3509,6 +3542,7 @@ async function loadAdmin() {
   try {
     const res = await callApi('getAdminData', window.STATE.token);
     window.STATE.cache.admin = res;
+    saveDataCache_();
     renderAdmin_(res);
   } catch (err) { onGasError(err); }
 }
@@ -3603,6 +3637,7 @@ async function submitEditOwner(rowNumber) {
   try {
     await callApi('saveAdminOwner', window.STATE.token, payload);
     closeModal();
+    invalidateCaches_(['myflat']);
     showToast(t('savedOk'), 'ok');
     navigate('admin', true);
   } catch (err) {
@@ -3614,6 +3649,10 @@ async function submitEditOwner(rowNumber) {
 async function changeRole(rowNumber, rol) {
   try {
     await callApi('saveAdminOwner', window.STATE.token, { rowNumber, rol });
+    const owners = (window.STATE.cache.admin && window.STATE.cache.admin.owners) || [];
+    const target = owners.find(x => x.rowNumber === rowNumber);
+    if (target) target.rol = rol;
+    invalidateCaches_(['myflat']);
     showToast(t('savedOk'), 'ok');
   } catch (err) { onGasError(err); }
 }
@@ -3635,6 +3674,10 @@ async function submitResetPin(rowNumber) {
   try {
     await callApi('saveAdminOwner', window.STATE.token, { rowNumber, resetPin });
     closeModal();
+    if (window.STATE.session && window.STATE.session.rowNumber === rowNumber) {
+      window.STATE.session.hasPin = true;
+      try { localStorage.setItem('cs_sess', JSON.stringify({ token: window.STATE.token, session: window.STATE.session })); } catch (e) {}
+    }
     showToast(t('savedOk'), 'ok');
     navigate('admin', true);
   } catch (err) {

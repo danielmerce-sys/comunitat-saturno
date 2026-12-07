@@ -139,8 +139,10 @@ function appendNewBankMovements_(parsed) {
 function importCaixaBankCsvText(token, csvText) {
   requireBoard_(token);
   const parsed = parseCaixaBankCsv_(csvText);
-  const res = appendNewBankMovements_(parsed);
-  return { ok: true, ...res };
+  return withScriptLock_(() => {
+    const res = appendNewBankMovements_(parsed);
+    return { ok: true, ...res };
+  });
 }
 
 /**
@@ -148,28 +150,30 @@ function importCaixaBankCsvText(token, csvText) {
  */
 function processPendingBankFolder(token) {
   requireBoard_(token);
-  const pendents = ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Pendents');
-  const processats = ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Processats');
+  return withScriptLock_(() => {
+    const pendents = ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Pendents');
+    const processats = ensureDriveSubfolder_(CONFIG.DRIVE_FOLDERS.BANCO, 'Processats');
 
-  const files = pendents.getFiles();
-  let filesProcessed = 0;
-  let totalInserted = 0;
-  let totalDuplicates = 0;
+    const files = pendents.getFiles();
+    let filesProcessed = 0;
+    let totalInserted = 0;
+    let totalDuplicates = 0;
 
-  while (files.hasNext()) {
-    const file = files.next();
-    if (!file.getName().toLowerCase().endsWith('.csv')) continue;
-    const text = file.getBlob().getDataAsString('UTF-8');
-    const parsed = parseCaixaBankCsv_(text);
-    const res = appendNewBankMovements_(parsed);
-    totalInserted += res.inserted;
-    totalDuplicates += res.duplicates;
-    filesProcessed++;
+    while (files.hasNext()) {
+      const file = files.next();
+      if (!file.getName().toLowerCase().endsWith('.csv')) continue;
+      const text = file.getBlob().getDataAsString('UTF-8');
+      const parsed = parseCaixaBankCsv_(text);
+      const res = appendNewBankMovements_(parsed);
+      totalInserted += res.inserted;
+      totalDuplicates += res.duplicates;
+      filesProcessed++;
 
-    const stamp = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyyMMdd_HHmmss');
-    file.setName(`${stamp}_${file.getName()}`);
-    file.moveTo(processats);
-  }
+      const stamp = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyyMMdd_HHmmss');
+      file.setName(`${stamp}_${file.getName()}`);
+      file.moveTo(processats);
+    }
 
-  return { ok: true, filesProcessed, totalInserted, totalDuplicates };
+    return { ok: true, filesProcessed, totalInserted, totalDuplicates };
+  });
 }
