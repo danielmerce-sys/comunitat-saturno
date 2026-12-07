@@ -1357,6 +1357,7 @@ function renderMeetings_(res) {
     ${res.isBoard ? `
       <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
         <button type="button" class="btn btn-primary" onclick="modalNewMeeting()">+ ${escapeHtml(t('newConvocatoria'))}</button>
+        <button type="button" class="btn" onclick="modalImportActaFromDrive()">📥 ${escapeHtml(t('importActaBtn'))}</button>
         <button type="button" class="btn" onclick="modalNewTopic()">+ ${escapeHtml(t('proposeTopic'))}</button>
       </div>` : ''}
     <div class="filter-pills" role="tablist" aria-label="${escapeHtml(t('navMeetings'))}">
@@ -1365,6 +1366,34 @@ function renderMeetings_(res) {
       <button type="button" role="tab" aria-selected="${tab === 'TOPICS'}" class="pill-btn ${tab === 'TOPICS' ? 'active' : ''}" onclick="switchMeetingsTab('TOPICS')">📁 ${escapeHtml(t('tabTopicsDocs'))}</button>
     </div>
     <div role="tabpanel">${tabHtml}</div>`;
+}
+
+function modalImportActaFromDrive() {
+  const mt = window.STATE.cache.meetings || {};
+  const actes = (mt.actes || []).filter(f => !f.name.toLowerCase().endsWith('.pdf'));
+  openModal(t('importActaBtn'), `
+    <form onsubmit="event.preventDefault(); submitImportActaFromDrive();">
+      <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(t('importActaDesc'))}</p>
+      <label for="m-imp-acta">${escapeHtml(t('selectActaDoc'))}</label>
+      <select id="m-imp-acta" required>
+        ${actes.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}
+      </select>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button type="submit" class="btn btn-primary">${escapeHtml(t('importActaBtn'))}</button>
+      </div>
+    </form>`);
+}
+
+async function submitImportActaFromDrive() {
+  const fileId = document.getElementById('m-imp-acta').value;
+  closeModal();
+  try {
+    const res = await callApi('importActaFromDriveDoc', window.STATE.token, fileId);
+    showToast(`${t('importedPointsOk')} ${res.pointsImported}`);
+    invalidateMeetingsCache_();
+    navigate('meetings', true);
+  } catch (err) { onGasError(err); }
 }
 
 function modalNewTopic() {

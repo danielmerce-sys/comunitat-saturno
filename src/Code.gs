@@ -57,6 +57,7 @@ function doPost(e) {
     updatePointExecution: updatePointExecution,
     linkDocumentToEntity: linkDocumentToEntity,
     deleteEntityDocument: deleteEntityDocument,
+    importActaFromDriveDoc: importActaFromDriveDoc,
     savePendingTopic: savePendingTopic,
     createConvocatoriaDoc: createConvocatoriaDoc,
     createActaDoc: createActaDoc,

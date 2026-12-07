@@ -790,6 +790,164 @@ function deleteEntityDocument(token, idRelacio) {
   return { ok: true };
 }
 
+function extractXmlText_(el) {
+  let out = '';
+  const children = el.getChildren();
+  for (let i = 0; i < children.length; i++) {
+    const ch = children[i];
+    if (ch.getName() === 't') {
+      out += ch.getText();
+    } else {
+      out += extractXmlText_(ch);
+    }
+  }
+  return out;
+}
+
+function extractDocLines_(file) {
+  const mime = file.getMimeType();
+  if (mime === MimeType.GOOGLE_DOCS) {
+    const doc = DocumentApp.openById(file.getId());
+    const paras = doc.getBody().getParagraphs();
+    return paras.map(p => p.getText().trim()).filter(Boolean);
+  }
+  if (mime === MimeType.MICROSOFT_WORD || file.getName().toLowerCase().endsWith('.docx')) {
+    const zipBlob = file.getBlob().copyBlob().setContentType('application/zip');
+    const blobs = Utilities.unzip(zipBlob);
+    const docXmlBlob = blobs.find(b => b.getName() === 'word/document.xml');
+    if (!docXmlBlob) throw new Error('No s\'ha trobat word/document.xml al fitxer .docx');
+    const xml = XmlService.parse(docXmlBlob.getDataAsString('UTF-8'));
+    const wNs = XmlService.getNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+    const body = xml.getRootElement().getChild('body', wNs);
+    if (!body) return [];
+    const paras = body.getChildren('p', wNs);
+    return paras.map(p => extractXmlText_(p).trim()).filter(Boolean);
+  }
+  throw new Error('Format no compatible per importar automàticament (usa Google Doc o .docx).');
+}
+
+function parseActaLines_(lines, fileName) {
+  const dateMatch = String(fileName || '').match(/(\d{4}-\d{2}-\d{2})/);
+  const data = dateMatch ? dateMatch[1] : Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+  const tipus = String(fileName || '').toLowerCase().includes('extra') ? 'Extraordinària' : 'Ordinària';
+
+  let assistents = '';
+  const rawPoints = [];
+  let current = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const lower = line.toLowerCase();
+
+    const assMatch = line.match(/Asiste(?:ntes|nts)?:\s*(.+)$/i);
+    if (assMatch && !assistents) {
+      assistents = assMatch[1].trim();
+    }
+
+    if (/^(próximas actuaciones|properes actuacions|cierre de la reunión|tancament de la reunió|signat:)/i.test(lower)) {
+      if (current) { rawPoints.push(current); current = null; }
+      break;
+    }
+
+    const ptMatch = line.match(/^(\d+(?:\.\d+)?)\.\s+(.+)$/);
+    if (ptMatch) {
+      if (current) rawPoints.push(current);
+      current = {
+        numStr: ptMatch[1],
+        titol: ptMatch[2].trim(),
+        bodyLines: []
+      };
+    } else if (current) {
+      current.bodyLines.push(line);
+    }
+  }
+  if (current) rawPoints.push(current);
+
+  // Filtrar capçaleres pare buides si van seguides d'un subpunt (ex: "5. Aprobación..." seguit de "5.1.")
+  const finalPoints = rawPoints.filter((pt, idx) => {
+    const next = rawPoints[idx + 1];
+    if (next && next.numStr.indexOf(pt.numStr + '.') === 0 && pt.bodyLines.length === 0) {
+      return false;
+    }
+    return true;
+  });
+
+  return {
+    data,
+    tipus,
+    assistents,
+    punts: finalPoints.map((pt, idx) => {
+      const fullText = pt.bodyLines.join('\n');
+      const tLow = pt.titol.toLowerCase();
+      const isInfo = tLow.includes('lectura') || tLow.includes('estado de la cuenta') ||
+        tLow.includes('estat de comptes') || tLow.includes('precs') || tLow.includes('ruegos');
+      const isNotApproved = /no\s+aprov|no\s+aprob|rebutj|rechaz/i.test(fullText);
+      const decisio = isNotApproved ? 'No aprovat' : 'Aprovat';
+      return {
+        ordre: idx + 1,
+        titol: `${pt.numStr}. ${pt.titol}`,
+        descripcio: fullText,
+        decisio,
+        detallAcord: pt.bodyLines.find(l => /^acuerdo:/i.test(l) || /^acord:/i.test(l)) || '',
+        requereixActuacio: !isInfo && decisio === 'Aprovat'
+      };
+    })
+  };
+}
+
+function importActaFromDriveDoc(token, fileId) {
+  requireBoard_(token);
+  const file = DriveApp.getFileById(String(fileId));
+  const ss = getMasterSpreadsheet();
+  const rSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [
+    'ID_Reunio', 'Tipus', 'Data', 'Hora', 'Lloc', 'Estat', 'Assistents',
+    'Doc_Convocatoria_ID', 'Doc_Convocatoria_URL', 'Doc_Acta_ID', 'Doc_Acta_URL', 'Observacions'
+  ]);
+  const pSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.PUNTS_REUNIO, [
+    'ID_Punt', 'ID_Reunio', 'Ordre', 'Titol', 'Descripcio', 'Origen_Tema_ID',
+    'Decisio_Junta', 'Detall_Acord', 'Requereix_Actuacio', 'Estat_Execucio',
+    'Responsable', 'Data_Limit', 'Data_Compliment', 'ID_Actuacio_Obra', 'Notes_Seguiment'
+  ]);
+
+  if (rSheet.getLastRow() >= 2) {
+    const existingActaIds = rSheet.getRange(2, 10, rSheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
+    if (existingActaIds.includes(file.getId())) {
+      throw new Error('Aquesta acta ja ha estat importada anteriorment.');
+    }
+  }
+
+  const lines = extractDocLines_(file);
+  const parsed = parseActaLines_(lines, file.getName());
+  const idReunio = 'REU-' + parsed.data.slice(0, 4) + '-' + Date.now().toString().slice(-4);
+
+  // Buscar convocatòria de la mateixa data a la carpeta
+  let convId = '', convUrl = '';
+  const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0);
+  const matchConv = convFiles.find(f => !f.isFolder && f.name.includes(parsed.data) && f.name.toLowerCase().includes('convocat'));
+  if (matchConv) {
+    convId = matchConv.id;
+    convUrl = matchConv.url;
+  }
+
+  rSheet.appendRow([
+    idReunio, parsed.tipus, parsed.data, '', 'Comunitat Saturno', 'Acta_Aprovada',
+    parsed.assistents, convId, convUrl, file.getId(), file.getUrl(),
+    'Importada de Drive: ' + file.getName()
+  ]);
+
+  parsed.punts.forEach((pt, i) => {
+    const idPunt = 'P-' + Date.now().toString().slice(-5) + '-' + (i + 1);
+    pSheet.appendRow([
+      idPunt, idReunio, pt.ordre, pt.titol, pt.descripcio, '',
+      pt.decisio, pt.detallAcord, pt.requereixActuacio ? 'Sí' : 'No',
+      pt.requereixActuacio ? 'No fet' : 'N/A', '', '', '', '', ''
+    ]);
+  });
+
+  SpreadsheetApp.flush();
+  return { ok: true, idReunio, pointsImported: parsed.punts.length };
+}
+
 function savePendingTopic(token, payload) {
   const session = getSession_(token);
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
