@@ -528,14 +528,9 @@ function renderDashboard_(res) {
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
       <div class="card" style="margin-bottom:0;">
-        <h3 class="card-title-row"><span class="card-title-icon">${icon('meetings')}</span> ${t('meetingsCleanTitle')}</h3>
-        <div class="doc-list">
-          ${lastConv ? `<a class="doc-link" href="${lastConv.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastConv'))}</span><br><strong>${escapeHtml(lastConv.name)}</strong></span>${icon('external-link')}</a>` : ''}
-          ${lastActa ? `<a class="doc-link" href="${lastActa.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastActa'))}</span><br><strong>${escapeHtml(lastActa.name)}</strong></span>${icon('external-link')}</a>` : ''}
-          ${(() => {
-            const reg = res.reglament || (mt.altresDocs || []).find(f => /reglamen/i.test(f.name));
-            return reg ? `<a class="doc-link" href="${reg.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('internalRulesLabel'))}</span><br><strong>${escapeHtml(reg.name)}</strong></span>${icon('external-link')}</a>` : '';
-          })()}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 class="card-title-row" style="margin:0;"><span class="card-title-icon">${icon('meetings')}</span> ${t('meetingsCleanTitle')}</h3>
+          <button type="button" class="btn btn-sm" onclick="navigate('meetings')">${t('viewAllInMeetings')}</button>
         </div>
         ${res.latestActa && res.latestActa.stats && res.latestActa.stats.total > 0 ? `
           <div style="margin-bottom:12px;">
@@ -546,8 +541,25 @@ function renderDashboard_(res) {
               </div>
               <span class="progress-label">${res.latestActa.stats.fets}/${res.latestActa.stats.total} (${res.latestActa.stats.percentatge}%)</span>
             </div>
-          </div>` : ''}
-        <p class="badge badge-ok" style="margin:0;display:inline-flex;align-items:center;gap:6px;">${icon('sparkles')} ${t('cleaningNote')}</p>
+          </div>
+          ${(res.latestActa.pendingItems || []).length > 0 ? `
+            <div style="margin-bottom:10px;">
+              <div style="font-size:12px;font-weight:600;color:var(--warning);margin-bottom:4px;">⬜ ${escapeHtml(t('pendingItemsTitle'))} (${res.latestActa.pendingItems.length})</div>
+              <ul style="margin:0;padding-left:18px;font-size:13px;">
+                ${res.latestActa.pendingItems.slice(0, 5).map(it => `<li>${escapeHtml(it.titol)}</li>`).join('')}
+              </ul>
+            </div>` : ''}
+          ${(res.latestActa.doneItems || []).length > 0 ? `
+            <div style="margin-bottom:10px;">
+              <div style="font-size:12px;font-weight:600;color:var(--success);margin-bottom:4px;">✅ ${escapeHtml(t('doneItemsTitle'))} (${res.latestActa.doneItems.length})</div>
+              <ul style="margin:0;padding-left:18px;font-size:13px;color:var(--muted);">
+                ${res.latestActa.doneItems.slice(0, 4).map(it => `<li>${escapeHtml(it.titol)}</li>`).join('')}
+              </ul>
+            </div>` : ''}` : ''}
+        <div class="doc-list" style="margin-bottom:0;">
+          ${lastConv ? `<a class="doc-link" href="${lastConv.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastConv'))}</span><br><strong>${escapeHtml(lastConv.name)}</strong></span>${icon('external-link')}</a>` : ''}
+          ${lastActa ? `<a class="doc-link" href="${lastActa.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastActa'))}</span><br><strong>${escapeHtml(lastActa.name)}</strong></span>${icon('external-link')}</a>` : ''}
+        </div>
       </div>
 
       <div class="card" style="margin-bottom:0;">
@@ -561,7 +573,17 @@ function renderDashboard_(res) {
       ${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>${t('colTitle')}</th><th>${t('colStatus')}</th><th>${t('colPriority')}</th></tr></thead><tbody>${res.topics.map(tp => `<tr><td>${escapeHtml(tp.titol)}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td><td>${escapeHtml(tVal(tp.prioritat))}</td></tr>`).join('')}</tbody></table></div>`}
     </div>
 
-    <div class="card"><h3 style="margin-top:0;">${t('recentNotices')}</h3>${res.comunicats.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<ul>${res.comunicats.map(c => `<li><a href="${c.url}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a> (${c.updated})</li>`).join('')}</ul>`}</div>`;
+    <div class="card">
+      <h3 class="card-title-row"><span class="card-title-icon">${icon('file')}</span> ${t('normativeAndServicesTitle')}</h3>
+      <div class="doc-list">
+        ${(() => {
+          const reg = res.reglament || (mt.altresDocs || []).find(f => /reglamen/i.test(f.name));
+          return reg ? `<a class="doc-link" href="${reg.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('internalRulesLabel'))}</span><br><strong>${escapeHtml(reg.name)}</strong></span>${icon('external-link')}</a>` : '';
+        })()}
+        ${res.comunicats.map(c => `<a class="doc-link" href="${c.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('recentNotices'))} (${escapeHtml(c.updated)})</span><br><strong>${escapeHtml(c.name)}</strong></span>${icon('external-link')}</a>`).join('')}
+      </div>
+      <p class="badge badge-ok" style="margin:0;display:inline-flex;align-items:center;gap:6px;">${icon('sparkles')} ${t('cleaningNote')}</p>
+    </div>`;
 }
 
 async function loadMyFlat() {

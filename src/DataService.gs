@@ -139,7 +139,11 @@ function getDashboardData(token) {
       data: latestActa.data,
       tipus: latestActa.tipus,
       estat: latestActa.estat,
-      stats: latestActa.stats
+      docActaUrl: latestActa.docActaUrl,
+      docConvUrl: latestActa.docConvUrl,
+      stats: latestActa.stats,
+      doneItems: (latestActa.punts || []).filter(p => p.decisio === 'Aprovat' && p.requereixActuacio && p.estatExecucio === 'Fet').map(p => ({ titol: p.titol })),
+      pendingItems: (latestActa.punts || []).filter(p => p.decisio === 'Aprovat' && p.requereixActuacio && p.estatExecucio !== 'Fet').map(p => ({ titol: p.titol, responsable: p.responsable }))
     } : null
   };
 }
