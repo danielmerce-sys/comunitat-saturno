@@ -2584,8 +2584,20 @@ function renderServices_(res) {
   };
   const savedOrder = Array.isArray(res.order) ? res.order : [];
 
+  const isNetOrAsseg = (s) => /^(neteja|limpieza|asseguran[cç]a|seguro)\b/i.test(String(s || '').trim());
+  const allItems = (res.configItems || []).slice();
+  const existingSecLowers = new Set(allItems.map(c => String(c.seccio || '').trim().toLowerCase()).filter(Boolean));
+  (res.proveidors || []).forEach((p, idx) => {
+    const secName = String(p.servei || p.nom || '').trim();
+    if (!secName || isNetOrAsseg(secName) || existingSecLowers.has(secName.toLowerCase())) return;
+    existingSecLowers.add(secName.toLowerCase());
+    allItems.push({ rowNumber: null, provIdx: idx, seccio: secName, clau: 'Empresa_Persona', valor: p.nom || '', notes: '' });
+    if (p.telefon) allItems.push({ rowNumber: null, provIdx: idx, seccio: secName, clau: 'Telefon', valor: p.telefon, notes: '' });
+    if (p.notes) allItems.push({ rowNumber: null, provIdx: idx, seccio: secName, clau: 'Notes', valor: p.notes, notes: '' });
+  });
+
   const renderConfigList = (sec) => {
-    const items = res.configItems.filter(c => c.seccio === sec);
+    const items = allItems.filter(c => c.seccio === sec);
     if (savedOrder.length > 0) {
       items.sort((a, b) => {
         const ia = savedOrder.indexOf(`field:${sec}:${a.clau}`);
@@ -2599,6 +2611,9 @@ function renderServices_(res) {
     return items.map((c, idx) => {
       const fKey = `field:${sec}:${c.clau}`;
       const rowHandle = res.isBoard ? `<span class="md-drag-handle md-field-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
+      const editAction = c.rowNumber
+        ? `modalEditService(${c.rowNumber})`
+        : `modalEditService(null, '${escapeHtml(sec)}')`;
       return `
       <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
         <td style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(labelMap[c.clau] || c.clau)}</td>
@@ -2607,7 +2622,7 @@ function renderServices_(res) {
         ${res.isBoard ? `<td style="text-align:right;white-space:nowrap;">
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
-          <button type="button" class="btn btn-sm btn-icon" onclick="modalEditService(${c.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>
+          <button type="button" class="btn btn-sm btn-icon" onclick="${editAction}" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>
         </td>` : ''}
       </tr>`;
     }).join('');
@@ -2634,7 +2649,7 @@ function renderServices_(res) {
   const dragHandle = res.isBoard ? `<span class="md-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
 
   const secNames = [];
-  (res.configItems || []).forEach(c => {
+  allItems.forEach(c => {
     if (c.seccio && !secNames.includes(c.seccio)) secNames.push(c.seccio);
   });
   if (!secNames.includes('Neteja')) secNames.push('Neteja');
