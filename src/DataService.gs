@@ -992,6 +992,27 @@ function importActaFromDriveDoc(token, fileId) {
   return { ok: true, idReunio, pointsImported: parsed.punts.length };
 }
 
+function deleteMeeting(token, idReunio) {
+  requireBoard_(token);
+  const rSheet = getSheetByTrimmedName(CONFIG.SHEETS.REUNIONS);
+  if (rSheet && rSheet.getLastRow() >= 2) {
+    const ids = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 1).getValues();
+    const idx = ids.findIndex(r => String(r[0]) === String(idReunio));
+    if (idx !== -1) rSheet.deleteRow(idx + 2);
+  }
+  const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
+  if (pSheet && pSheet.getLastRow() >= 2) {
+    const pIds = pSheet.getRange(2, 2, pSheet.getLastRow() - 1, 1).getValues();
+    for (let i = pIds.length - 1; i >= 0; i--) {
+      if (String(pIds[i][0]) === String(idReunio)) {
+        pSheet.deleteRow(i + 2);
+      }
+    }
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
 function savePendingTopic(token, payload) {
   const session = getSession_(token);
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
@@ -999,11 +1020,11 @@ function savePendingTopic(token, payload) {
 
   if (payload.rowNumber && session.isBoard) {
     sheet.getRange(Number(payload.rowNumber), 3, 1, 5).setValues([[
-      payload.titol,
-      payload.detall || '',
-      payload.proposatPer || session.pis,
-      payload.estat || 'Obert',
-      payload.prioritat || 'Mitjana'
+      String(payload.titol || '').trim(),
+      String(payload.detall || '').trim(),
+      String(payload.proposatPer || session.pis).trim(),
+      String(payload.estat || 'Obert').trim(),
+      String(payload.prioritat || 'Mitjana').trim()
     ]]);
   } else {
     const id = 'T-' + Date.now().toString().slice(-5);
@@ -1016,6 +1037,18 @@ function savePendingTopic(token, payload) {
       'Obert',
       session.isBoard ? (payload.prioritat || 'Mitjana') : 'Proposta veí'
     ]);
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
+function deletePendingTopic(token, rowNumber) {
+  requireBoard_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
+  const rn = Number(rowNumber);
+  if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
+    sheet.deleteRow(rn);
+    SpreadsheetApp.flush();
   }
   return { ok: true };
 }
@@ -1041,13 +1074,14 @@ function getWorksData(token) {
         importFinal: Number(r[6]) || 0,
         estat: String(r[7] || 'Pressupost'),
         enllac: String(r[8] || ''),
-        data: String(r[9] || '')
+        data: formatSheetDate_(r[9])
       }))
       .reverse();
   }
 
   const driveTree = listFolderFiles_(CONFIG.DRIVE_FOLDERS.REFORMES, 2);
-  return { ok: true, isBoard: session.isBoard, works, driveTree };
+  const documents = getEntityDocumentsList_().filter(d => d.tipusEntitat === 'Obra_Reforma');
+  return { ok: true, isBoard: session.isBoard, works, driveTree, documents };
 }
 
 function saveWorkItem(token, payload) {
@@ -1081,6 +1115,18 @@ function saveWorkItem(token, payload) {
       payload.enllac || '',
       nowStr
     ]);
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+
+function deleteWorkItem(token, rowNumber) {
+  requireBoard_(token);
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
+  const rn = Number(rowNumber);
+  if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
+    sheet.deleteRow(rn);
+    SpreadsheetApp.flush();
   }
   return { ok: true };
 }
