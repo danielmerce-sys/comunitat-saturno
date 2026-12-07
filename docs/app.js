@@ -1180,6 +1180,42 @@ function invalidateMeetingsCache_() {
   saveDataCache_();
 }
 
+function recalcMeetingStats_(r) {
+  const approvedExec = (r.punts || []).filter(p => p.decisio === 'Aprovat' && p.requereixActuacio);
+  const fets = approvedExec.filter(p => p.estatExecucio === 'Fet').length;
+  const enCurs = approvedExec.filter(p => p.estatExecucio === 'En curs').length;
+  const total = approvedExec.length;
+  r.stats = {
+    total,
+    fets,
+    enCurs,
+    noFets: total - fets - enCurs,
+    percentatge: total > 0 ? Math.round((fets / total) * 100) : 0
+  };
+}
+
+function silentRefresh_(section) {
+  if (section === 'meetings') {
+    callApi('getMeetingsData', window.STATE.token).then(res => {
+      window.STATE.cache.meetings = res;
+      saveDataCache_();
+      if (window.STATE.activeNav === 'meetings') renderMeetings_(res);
+    }).catch(() => {});
+  } else if (section === 'dashboard') {
+    callApi('getDashboardData', window.STATE.token).then(res => {
+      window.STATE.cache.dashboard = res;
+      saveDataCache_();
+      if (window.STATE.activeNav === 'dashboard') renderDashboard_(res);
+    }).catch(() => {});
+  } else if (section === 'works') {
+    callApi('getWorksData', window.STATE.token).then(res => {
+      window.STATE.cache.works = res;
+      saveDataCache_();
+      if (window.STATE.activeNav === 'works') renderWorks_(res);
+    }).catch(() => {});
+  }
+}
+
 function decisionBadge_(dec) {
   if (dec === 'Aprovat') return `<span class="badge badge-ok">${escapeHtml(t('approvedLabel'))}</span>`;
   if (dec === 'No aprovat') return `<span class="badge badge-danger">${escapeHtml(t('notApprovedLabel'))}</span>`;
@@ -1519,21 +1555,39 @@ async function submitEditTopic(rowNumber, source) {
     prioritat: document.getElementById('m-tpe-pri').value
   };
   closeModal();
+  const applyTopic = (list) => (list || []).forEach(tp => {
+    if (tp.rowNumber === rowNumber) Object.assign(tp, payload);
+  });
+  if (window.STATE.cache.meetings) applyTopic(window.STATE.cache.meetings.topics);
+  if (window.STATE.cache.dashboard) applyTopic(window.STATE.cache.dashboard.topics);
+  saveDataCache_();
+  if (source === 'dashboard' && window.STATE.cache.dashboard) renderDashboard_(window.STATE.cache.dashboard);
+  else if (window.STATE.cache.meetings) renderMeetings_(window.STATE.cache.meetings);
+
   try {
     await callApi('savePendingTopic', window.STATE.token, payload);
     showToast(t('savedOk'));
-    invalidateMeetingsCache_();
-    navigate(source === 'dashboard' ? 'dashboard' : 'meetings', true);
+    silentRefresh_(source === 'dashboard' ? 'meetings' : 'dashboard');
   } catch (err) { onGasError(err); }
 }
 
 async function runDeleteTopic(rowNumber, source) {
   if (!confirm(t('confirmDelete'))) return;
+  if (window.STATE.cache.meetings) {
+    window.STATE.cache.meetings.topics = (window.STATE.cache.meetings.topics || []).filter(tp => tp.rowNumber !== rowNumber);
+  }
+  if (window.STATE.cache.dashboard) {
+    window.STATE.cache.dashboard.topics = (window.STATE.cache.dashboard.topics || []).filter(tp => tp.rowNumber !== rowNumber);
+    window.STATE.cache.dashboard.openTopicsCount = Math.max(0, (window.STATE.cache.dashboard.openTopicsCount || 1) - 1);
+  }
+  saveDataCache_();
+  if (source === 'dashboard' && window.STATE.cache.dashboard) renderDashboard_(window.STATE.cache.dashboard);
+  else if (window.STATE.cache.meetings) renderMeetings_(window.STATE.cache.meetings);
+
   try {
     await callApi('deletePendingTopic', window.STATE.token, rowNumber);
     showToast(t('savedOk'));
-    invalidateMeetingsCache_();
-    navigate(source === 'dashboard' ? 'dashboard' : 'meetings', true);
+    silentRefresh_(source === 'dashboard' ? 'dashboard' : 'meetings');
   } catch (err) { onGasError(err); }
 }
 
@@ -1567,21 +1621,32 @@ async function submitEditMeeting(idReunio) {
     observacions: document.getElementById('m-mte-obs').value
   };
   closeModal();
+  const mt = window.STATE.cache.meetings;
+  if (mt && mt.reunions) {
+    const r = mt.reunions.find(x => x.idReunio === idReunio);
+    if (r) Object.assign(r, payload);
+    saveDataCache_();
+    renderMeetings_(mt);
+  }
   try {
     await callApi('saveMeeting', window.STATE.token, payload);
     showToast(t('savedOk'));
-    invalidateMeetingsCache_();
-    navigate('meetings', true);
+    silentRefresh_('dashboard');
   } catch (err) { onGasError(err); }
 }
 
 async function runDeleteMeeting(idReunio) {
   if (!confirm(t('confirmDelete'))) return;
+  const mt = window.STATE.cache.meetings;
+  if (mt && mt.reunions) {
+    mt.reunions = mt.reunions.filter(x => x.idReunio !== idReunio);
+    saveDataCache_();
+    renderMeetings_(mt);
+  }
   try {
     await callApi('deleteMeeting', window.STATE.token, idReunio);
     showToast(t('savedOk'));
-    invalidateMeetingsCache_();
-    navigate('meetings', true);
+    silentRefresh_('dashboard');
   } catch (err) { onGasError(err); }
 }
 
@@ -1617,11 +1682,22 @@ async function submitEditPoint(idReunio, idPunt) {
     requereixActuacio: document.getElementById('m-pte-req').checked
   };
   closeModal();
+  const mt = window.STATE.cache.meetings;
+  if (mt && mt.reunions) {
+    const r = mt.reunions.find(x => x.idReunio === idReunio);
+    const pt = r && (r.punts || []).find(p => p.idPunt === idPunt);
+    if (pt) {
+      Object.assign(pt, payload);
+      r.punts.sort((a, b) => a.ordre - b.ordre);
+      recalcMeetingStats_(r);
+      saveDataCache_();
+      renderMeetings_(mt);
+    }
+  }
   try {
     await callApi('saveMeetingPoint', window.STATE.token, payload);
     showToast(t('savedOk'));
-    invalidateMeetingsCache_();
-    navigate('meetings', true);
+    silentRefresh_('dashboard');
   } catch (err) { onGasError(err); }
 }
 
@@ -1850,14 +1926,31 @@ async function runApproveActa(btn, idReunio) {
 }
 
 async function togglePointDone(btn, idPunt, nextStatus) {
-  if (btn) btn.disabled = true;
+  const mt = window.STATE.cache.meetings;
+  if (mt && Array.isArray(mt.reunions)) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    mt.reunions.forEach(r => {
+      (r.punts || []).forEach(p => {
+        if (p.idPunt === idPunt) {
+          p.estatExecucio = nextStatus;
+          p.dataCompliment = nextStatus === 'Fet' ? todayIso : '';
+        }
+      });
+      recalcMeetingStats_(r);
+    });
+    saveDataCache_();
+    delete window.STATE.cache.dashboard;
+    renderMeetings_(mt);
+  } else if (btn) {
+    btn.disabled = true;
+  }
+
   try {
     await callApi('updatePointExecution', window.STATE.token, { idPunt, estatExecucio: nextStatus });
     showToast(t('savedOk'));
-    invalidateMeetingsCache_();
-    navigate('meetings', true);
+    silentRefresh_('dashboard');
   } catch (err) {
-    if (btn) btn.disabled = false;
+    delete window.STATE.cache.meetings;
     onGasError(err);
   }
 }
