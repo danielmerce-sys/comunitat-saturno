@@ -2613,9 +2613,10 @@ function renderServices_(res) {
     }).join('');
   };
 
-  const isNetOrAsseg = (s) => /^(neteja|limpieza|asseguran[cç]a|seguro)\b/i.test(String(s || '').trim());
-  const provIcon = (s) => {
+  const secIcon = (s) => {
     const v = String(s || '').toLowerCase();
+    if (/^(neteja|limpieza)\b/.test(v)) return '🧹';
+    if (/^(asseguran[cç]a|seguro)\b/.test(v)) return '🛡️';
     if (v.includes('llum') || v.includes('electr')) return '⚡';
     if (v.includes('aigua') || v.includes('agua') || v.includes('fontan')) return '💧';
     if (v.includes('ascens')) return '🛗';
@@ -2624,94 +2625,46 @@ function renderServices_(res) {
     if (v.includes('jard')) return '🌿';
     return '🔧';
   };
+  const secTitle = (s) => {
+    if (s === 'Neteja') return t('cleaningTitle');
+    if (s === 'Assegurança') return t('insuranceTitle');
+    return s;
+  };
 
   const dragHandle = res.isBoard ? `<span class="md-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
 
-  const serviceCards = (res.proveidors || [])
-    .map((p, idx) => ({ p, idx }))
-    .filter(({ p }) => !isNetOrAsseg(p.servei))
-    .map(({ p, idx }) => {
-      const cardKey = 'prov:' + String(p.servei || idx).toLowerCase();
-      const provFields = [
-        { id: 'nom', label: t('colCompany'), html: p.nom ? escapeHtml(p.nom) : '<span style="color:var(--muted);">—</span>' },
-        { id: 'telefon', label: t('phone'), html: p.telefon ? `<a href="tel:${escapeHtml(p.telefon.replace(/\s+/g, ''))}">${icon('phone')} ${escapeHtml(p.telefon)}</a>` : '<span style="color:var(--muted);">—</span>' },
-        { id: 'notes', label: t('colNotes'), html: p.notes ? `<span style="color:var(--muted);">${escapeHtml(p.notes)}</span>` : '<span style="color:var(--muted);">—</span>' }
-      ];
-      if (savedOrder.length > 0) {
-        provFields.sort((a, b) => {
-          const ia = savedOrder.indexOf(`field:${cardKey}:${a.id}`);
-          const ib = savedOrder.indexOf(`field:${cardKey}:${b.id}`);
-          if (ia === -1 && ib === -1) return 0;
-          if (ia === -1) return 1;
-          if (ib === -1) return -1;
-          return ia - ib;
-        });
-      }
-      const rowsHtml = provFields.map((f, fIdx) => {
-        const fKey = `field:${cardKey}:${f.id}`;
-        const rowHandle = res.isBoard ? `<span class="md-drag-handle md-field-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
-        return `
-          <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
-            <td style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(f.label)}</td>
-            <td>${f.html}</td>
-            ${res.isBoard ? `<td style="text-align:right;white-space:nowrap;">
-              <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${fIdx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
-              <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${fIdx === provFields.length - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
-            </td>` : ''}
-          </tr>`;
-      }).join('');
-      return {
-        key: cardKey,
-        html: `
-          <details class="card md-accordion" data-srv-key="${escapeHtml(cardKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
-            <summary class="md-accordion-summary">
-              <span class="md-accordion-title">${dragHandle}${provIcon(p.servei)} ${escapeHtml(p.servei || t('providers'))}</span>
-              <span class="md-accordion-right">
-                ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); modalEditProvider(${idx})" aria-label="${escapeHtml(t('editProvider'))}">${icon('edit')}</button>` : ''}
-                <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
-              </span>
-            </summary>
-            <div class="md-accordion-body">
-              <div class="table-wrap"><table class="kv-table"><tbody>${rowsHtml}</tbody></table></div>
-            </div>
-          </details>`
-      };
-    });
-
-  serviceCards.push({
-    key: 'sec:Neteja',
-    html: `
-      <details class="card md-accordion" open data-srv-key="sec:Neteja" ${res.isBoard ? 'draggable="true"' : ''}>
-        <summary class="md-accordion-summary">
-          <span class="md-accordion-title">${dragHandle}🧹 ${t('cleaningTitle')}</span>
-          <span class="md-accordion-right">
-            ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Neteja')">${icon('plus')} ${t('addField')}</button>` : ''}
-            <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
-          </span>
-        </summary>
-        <div class="md-accordion-body">
-          <div class="table-wrap"><table class="kv-table"><tbody>${renderConfigList('Neteja')}</tbody></table></div>
-        </div>
-      </details>`
+  const secNames = [];
+  (res.configItems || []).forEach(c => {
+    if (c.seccio && !secNames.includes(c.seccio)) secNames.push(c.seccio);
   });
+  if (!secNames.includes('Neteja')) secNames.push('Neteja');
+  if (!secNames.includes('Assegurança')) secNames.push('Assegurança');
 
-  serviceCards.push({
-    key: 'sec:Assegurança',
-    html: `
-      <details class="card md-accordion" open data-srv-key="sec:Assegurança" ${res.isBoard ? 'draggable="true"' : ''}>
-        <summary class="md-accordion-summary">
-          <span class="md-accordion-title">${dragHandle}🛡️ ${t('insuranceTitle')}</span>
-          <span class="md-accordion-right">
-            ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, 'Assegurança')">${icon('plus')} ${t('addField')}</button>` : ''}
-            <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
-          </span>
-        </summary>
-        <div class="md-accordion-body">
-          <div class="table-wrap"><table class="kv-table"><tbody>${renderConfigList('Assegurança')}</tbody></table></div>
-          <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
-          <div class="doc-list" style="margin-bottom:0;">${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<a class="doc-link" href="${f.url}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>
-        </div>
-      </details>`
+  const serviceCards = secNames.map(sec => {
+    const isCore = (sec === 'Neteja' || sec === 'Assegurança');
+    const isIns = (sec === 'Assegurança');
+    const cardKey = 'sec:' + sec;
+    const extraDocs = isIns ? `
+      <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
+      <div class="doc-list" style="margin-bottom:0;">${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<a class="doc-link" href="${f.url}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>` : '';
+    return {
+      key: cardKey,
+      html: `
+        <details class="card md-accordion" ${isCore ? 'open' : ''} data-srv-key="${escapeHtml(cardKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
+          <summary class="md-accordion-summary">
+            <span class="md-accordion-title">${dragHandle}${secIcon(sec)} ${escapeHtml(secTitle(sec))}</span>
+            <span class="md-accordion-right">
+              ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, '${escapeHtml(sec)}')">${icon('plus')} ${t('addField')}</button>` : ''}
+              ${res.isBoard && !isCore ? `<button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); deleteServiceSection('${escapeHtml(sec)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
+              <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
+            </span>
+          </summary>
+          <div class="md-accordion-body">
+            <div class="table-wrap"><table class="kv-table"><tbody>${renderConfigList(sec)}</tbody></table></div>
+            ${extraDocs}
+          </div>
+        </details>`
+    };
   });
 
   if (savedOrder.length > 0) {
@@ -2737,11 +2690,6 @@ function renderServices_(res) {
     <div id="services-list">${serviceCards.map(c => c.html).join('')}</div>`;
 
   if (res.isBoard) initServicesDragDrop_();
-
-  if (res.isBoard && (res.proveidors || []).some(p => !p.rowNumber) && !window._srvRefreshed) {
-    window._srvRefreshed = true;
-    loadServices();
-  }
 }
 
 function persistServicesOrder_() {
@@ -2920,13 +2868,14 @@ function modalEditService(rowNumber, defaultSec) {
   const notes = item ? item.notes : '';
   const title = item ? t('editField') : t('addField');
 
+  const allSecs = Array.from(new Set(['Neteja', 'Assegurança'].concat(items.map(c => c.seccio).filter(Boolean)).concat(seccio ? [seccio] : [])));
+  const secLabel = (s) => s === 'Neteja' ? t('cleaningTitle') : (s === 'Assegurança' ? t('insuranceTitle') : s);
+
   openModal(title, `
     <form onsubmit="event.preventDefault(); submitServiceEdit(${item ? item.rowNumber : 'null'});">
       <label for="m-srv-sec">${t('sectionLabel')}</label>
       <select id="m-srv-sec">
-        <option value="Neteja" ${seccio === 'Neteja' ? 'selected' : ''}>${t('cleaningTitle')}</option>
-        <option value="Assegurança" ${seccio === 'Assegurança' ? 'selected' : ''}>${t('insuranceTitle')}</option>
-        ${seccio && seccio !== 'Neteja' && seccio !== 'Assegurança' ? `<option value="${escapeHtml(seccio)}" selected>${escapeHtml(seccio)}</option>` : ''}
+        ${allSecs.map(s => `<option value="${escapeHtml(s)}" ${seccio === s ? 'selected' : ''}>${escapeHtml(secLabel(s))}</option>`).join('')}
       </select>
       <label for="m-srv-clau">${t('fieldKeyLabel')}</label><input id="m-srv-clau" value="${escapeHtml(clau)}" required>
       <label for="m-srv-val">${t('valueLabel')}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
@@ -2939,6 +2888,16 @@ function modalEditService(rowNumber, defaultSec) {
         </div>
       </div>
     </form>`);
+}
+
+function deleteServiceSection(seccio) {
+  openConfirmModal(t('confirmDelete'), async () => {
+    try {
+      await callApi('saveProviderRow', window.STATE.token, { deleteSection: true, seccio });
+      showToast(t('savedOk'), 'ok');
+      navigate('services', true);
+    } catch (err) { onGasError(err); }
+  });
 }
 
 async function submitServiceEdit(rowNumber) {

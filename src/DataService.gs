@@ -1157,41 +1157,78 @@ function detectProviderLayout_(allVals) {
   return { startIdx, serveiCol, nomCol, telCol, notesCol };
 }
 
-function getServicesData(token) {
-  const session = getSession_(token);
+function migrateProvidersToServicesConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SERVEIS_MIGRATED_V1') === '1') return;
 
-  // Proveïdors
+  const ss = getMasterSpreadsheet();
+  const servSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.SERVEIS_CONFIG, [
+    'Seccio', 'Clau', 'Valor', 'Notes'
+  ]);
+  const existingSecs = new Set();
+  if (servSheet.getLastRow() >= 2) {
+    const vals = servSheet.getRange(2, 1, servSheet.getLastRow() - 1, 2).getValues();
+    vals.forEach(r => {
+      const s = String(r[0] || '').trim().toLowerCase();
+      if (s) existingSecs.add(s);
+    });
+  }
+
   const provSheet = getSheetByTrimmedName(CONFIG.SHEETS.PROVEIDORS);
-  let proveidors = [];
   if (provSheet && provSheet.getLastRow() >= 2) {
     const provLastRow = Math.min(provSheet.getLastRow(), 60);
     const provLastCol = Math.max(6, Math.min(provSheet.getLastColumn(), 10));
     const allVals = provSheet.getRange(1, 1, provLastRow, provLastCol).getValues();
     const layout = detectProviderLayout_(allVals);
-    proveidors = allVals
-      .slice(layout.startIdx)
-      .map((r, idx) => ({
-        rowNumber: layout.startIdx + idx + 1,
-        servei: String(r[layout.serveiCol] || '').trim(),
-        nom: String(r[layout.nomCol] || '').trim(),
-        telefon: String(r[layout.telCol] || '').trim(),
-        notes: String(r[layout.notesCol] || '').trim()
-      }))
-      .filter(p => p.servei || p.nom);
+    const toAppend = [];
+
+    allVals.slice(layout.startIdx).forEach(r => {
+      const servei = String(r[layout.serveiCol] || '').trim();
+      const nom = String(r[layout.nomCol] || '').trim();
+      const telefon = String(r[layout.telCol] || '').trim();
+      const notes = String(r[layout.notesCol] || '').trim();
+      if (!servei && !nom) return;
+      const secName = servei || nom;
+      const low = secName.toLowerCase();
+      if (/^(neteja|limpieza|asseguran[cç]a|seguro)\b/i.test(low)) return;
+      if (existingSecs.has(low)) return;
+      existingSecs.add(low);
+
+      toAppend.push([secName, 'Empresa_Persona', nom, '']);
+      if (telefon) toAppend.push([secName, 'Telefon', telefon, '']);
+      if (notes) toAppend.push([secName, 'Notes', notes, '']);
+    });
+
+    if (toAppend.length > 0) {
+      servSheet.getRange(servSheet.getLastRow() + 1, 1, toAppend.length, 4).setValues(toAppend);
+    }
   }
 
-  // Config Assegurança i Neteja
+  try {
+    const rawOrder = props.getProperty('SERVEIS_ORDER');
+    syncServicesSheetsOrder_(rawOrder ? JSON.parse(rawOrder) : []);
+  } catch (e) {}
+
+  props.setProperty('SERVEIS_MIGRATED_V1', '1');
+}
+
+function getServicesData(token) {
+  const session = getSession_(token);
+  migrateProvidersToServicesConfig_();
+
   const servSheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
   let configItems = [];
   if (servSheet && servSheet.getLastRow() >= 2) {
     const vals = servSheet.getRange(2, 1, servSheet.getLastRow() - 1, 4).getValues();
-    configItems = vals.map((r, i) => ({
-      rowNumber: i + 2,
-      seccio: String(r[0] || '').trim(),
-      clau: String(r[1] || '').trim(),
-      valor: String(r[2] || ''),
-      notes: String(r[3] || '')
-    }));
+    configItems = vals
+      .map((r, i) => ({
+        rowNumber: i + 2,
+        seccio: String(r[0] || '').trim(),
+        clau: String(r[1] || '').trim(),
+        valor: String(r[2] || ''),
+        notes: String(r[3] || '')
+      }))
+      .filter(c => c.seccio || c.clau);
   }
 
   const assegurancaFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.ASSEGURANCA, 1);
@@ -1201,7 +1238,7 @@ function getServicesData(token) {
     if (rawOrder) order = JSON.parse(rawOrder);
   } catch (e) {}
 
-  return { ok: true, isBoard: session.isBoard, proveidors, configItems, assegurancaFiles, order };
+  return { ok: true, isBoard: session.isBoard, proveidors: [], configItems, assegurancaFiles, order };
 }
 
 function saveServicesOrder(token, order) {
@@ -1215,7 +1252,6 @@ function saveServicesOrder(token, order) {
 function syncServicesSheetsOrder_(order) {
   const clean = Array.isArray(order) ? order : [];
 
-  // 1. Agrupar per Seccio i ordenar camps dins Asseguranca_Neteja
   const servSheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
   if (servSheet && servSheet.getLastRow() >= 2) {
     const numRows = servSheet.getLastRow() - 1;
@@ -1252,36 +1288,6 @@ function syncServicesSheetsOrder_(order) {
       servSheet.getRange(2, 1, vals.length, 4).setValues(vals);
     }
   }
-
-  // 2. Ordenar files dins Proveïdors segons l'ordre de targetes
-  const provSheet = getSheetByTrimmedName(CONFIG.SHEETS.PROVEIDORS);
-  if (provSheet && provSheet.getLastRow() >= 2) {
-    const provLastRow = Math.min(provSheet.getLastRow(), 60);
-    const provLastCol = Math.max(6, Math.min(provSheet.getLastColumn(), 10));
-    const allVals = provSheet.getRange(1, 1, provLastRow, provLastCol).getValues();
-    const layout = detectProviderLayout_(allVals);
-    const startRow = layout.startIdx + 1; // 1-based
-    const dataCount = provLastRow - layout.startIdx;
-    if (dataCount > 1) {
-      const dataRows = allVals.slice(layout.startIdx).filter(r =>
-        String(r[layout.serveiCol] || '').trim() || String(r[layout.nomCol] || '').trim()
-      );
-      if (dataRows.length > 1) {
-        dataRows.sort((a, b) => {
-          const ka = 'prov:' + String(a[layout.serveiCol] || '').trim().toLowerCase();
-          const kb = 'prov:' + String(b[layout.serveiCol] || '').trim().toLowerCase();
-          const ia = clean.indexOf(ka);
-          const ib = clean.indexOf(kb);
-          if (ia === -1 && ib === -1) return 0;
-          if (ia === -1) return 1;
-          if (ib === -1) return -1;
-          return ia - ib;
-        });
-        provSheet.getRange(startRow, 1, dataCount, provLastCol).clearContent();
-        provSheet.getRange(startRow, 1, dataRows.length, provLastCol).setValues(dataRows);
-      }
-    }
-  }
   SpreadsheetApp.flush();
 }
 
@@ -1311,38 +1317,40 @@ function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, de
 
 function saveProviderRow(token, data) {
   requireBoard_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.PROVEIDORS);
-  if (!sheet) throw new Error('SHEET_NOT_FOUND');
-  const rn = Number(data && data.rowNumber);
-  if (data && data.deleteRow && rn >= 2) {
-    sheet.deleteRow(rn);
+  const ss = getMasterSpreadsheet();
+  const sheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.SERVEIS_CONFIG, [
+    'Seccio', 'Clau', 'Valor', 'Notes'
+  ]);
+
+  if (data && data.deleteSection && data.seccio) {
+    const targetSec = String(data.seccio).trim();
+    if (sheet.getLastRow() >= 2) {
+      const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+      for (let i = vals.length - 1; i >= 0; i--) {
+        if (String(vals[i][0] || '').trim() === targetSec) {
+          sheet.deleteRow(i + 2);
+        }
+      }
+    }
+    SpreadsheetApp.flush();
     return { ok: true };
   }
-
-  const scanRows = Math.min(Math.max(sheet.getLastRow(), 1), 6);
-  const scanCols = Math.max(6, Math.min(sheet.getLastColumn(), 10));
-  const hdrVals = sheet.getRange(1, 1, scanRows, scanCols).getValues();
-  const layout = detectProviderLayout_(hdrVals);
 
   const servei = String((data && data.servei) || '').trim();
   const nom = String((data && data.nom) || '').trim();
   const telefon = String((data && data.telefon) || '').trim();
   const notes = String((data && data.notes) || '').trim();
+  if (!servei) throw new Error('Falta el nom del servei.');
 
-  if (rn >= 2) {
-    sheet.getRange(rn, layout.serveiCol + 1).setValue(servei);
-    sheet.getRange(rn, layout.nomCol + 1).setValue(nom);
-    sheet.getRange(rn, layout.telCol + 1).setValue(telefon);
-    sheet.getRange(rn, layout.notesCol + 1).setValue(notes);
-  } else {
-    const maxCol = Math.max(layout.serveiCol, layout.nomCol, layout.telCol, layout.notesCol) + 1;
-    const newRow = new Array(maxCol).fill('');
-    newRow[layout.serveiCol] = servei;
-    newRow[layout.nomCol] = nom;
-    newRow[layout.telCol] = telefon;
-    newRow[layout.notesCol] = notes;
-    sheet.appendRow(newRow);
-  }
+  const rows = [[servei, 'Empresa_Persona', nom, '']];
+  if (telefon) rows.push([servei, 'Telefon', telefon, '']);
+  if (notes) rows.push([servei, 'Notes', notes, '']);
+  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+
+  try {
+    const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
+    syncServicesSheetsOrder_(rawOrder ? JSON.parse(rawOrder) : []);
+  } catch (e) {}
   return { ok: true };
 }
 
