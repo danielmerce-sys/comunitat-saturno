@@ -20,12 +20,28 @@ const ICONS = {
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>'
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+  'external-link': '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  'trending-up': '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+  'trending-down': '<polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/>',
+  scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>'
 };
 
 function icon(name, cls = '') {
   const paths = ICONS[name] || '';
   return `<svg class="icon${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
+function formatShortDate_(val) {
+  if (!val) return '';
+  const d = new Date(val);
+  if (!isNaN(d.getTime())) {
+    const loc = (window.STATE && window.STATE.lang === 'es') ? 'es-ES' : 'ca-ES';
+    return d.toLocaleDateString(loc, { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  return String(val);
 }
 
 function applyTheme(theme) {
@@ -447,63 +463,78 @@ function renderDashboard_(res) {
   if (s.isBoard) {
     const isEs = window.STATE.lang === 'es';
     if (res.bank.pendingReview > 0) {
-      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); window._trTab='MOVS'; window._trYear='ALL'; window._trCatFilter=null; window._trFilter='PEND'; navigate('treasury');">${icon('alert')} ${isEs ? `Tienes <strong>${res.bank.pendingReview}</strong> movimientos bancarios pendientes de revisar` : `Tens <strong>${res.bank.pendingReview}</strong> moviments bancaris pendents de revisar`}</a></li>`);
+      alerts.push(`<a class="alert-item" href="#" onclick="event.preventDefault(); window._trTab='MOVS'; window._trYear='ALL'; window._trCatFilter=null; window._trFilter='PEND'; navigate('treasury');"><span class="alert-item-left"><span class="alert-item-icon">${icon('alert')}</span><span>${isEs ? `Tienes <strong>${res.bank.pendingReview}</strong> movimientos bancarios pendientes de revisar` : `Tens <strong>${res.bank.pendingReview}</strong> moviments bancaris pendents de revisar`}</span></span><span class="alert-item-chevron">${icon('chevron-right')}</span></a>`);
     }
     const insRen = (sv.configItems || []).find(c => c.clau === 'Data_Renovacio');
     if (insRen && !insRen.valor) {
-      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); navigate('services');">${icon('calendar')} ${isEs ? 'Falta indicar la fecha de renovación del seguro en Servicios' : 'Falta indicar la data de renovació de l\'assegurança a Serveis'}</a></li>`);
+      alerts.push(`<a class="alert-item" href="#" onclick="event.preventDefault(); navigate('services');"><span class="alert-item-left"><span class="alert-item-icon">${icon('calendar')}</span><span>${isEs ? 'Falta indicar la fecha de renovación del seguro en Servicios' : 'Falta indicar la data de renovació de l\'assegurança a Serveis'}</span></span><span class="alert-item-chevron">${icon('chevron-right')}</span></a>`);
     }
     const propVeins = (res.topics || []).filter(tp => tp.prioritat === 'Proposta veí');
     if (propVeins.length > 0) {
-      alerts.push(`<li><a href="#" onclick="event.preventDefault(); navigate('meetings');">${icon('message')} ${isEs ? `Hay <strong>${propVeins.length}</strong> propuestas nuevas de vecinos en Reuniones` : `Hi ha <strong>${propVeins.length}</strong> propostes noves de veïns a Reunions`}</a></li>`);
+      alerts.push(`<a class="alert-item" href="#" onclick="event.preventDefault(); navigate('meetings');"><span class="alert-item-left"><span class="alert-item-icon">${icon('message')}</span><span>${isEs ? `Hay <strong>${propVeins.length}</strong> propuestas nuevas de vecinos en Reuniones` : `Hi ha <strong>${propVeins.length}</strong> propostes noves de veïns a Reunions`}</span></span><span class="alert-item-chevron">${icon('chevron-right')}</span></a>`);
     }
   }
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navDashboard'))}
 
-    ${alerts.length > 0 ? `<div class="card" style="border-color:var(--warning);background:var(--warning-bg);"><h3 style="margin-top:0;color:var(--warning);display:flex;align-items:center;gap:8px;">${icon('bell')} ${t('alertsTitle')}</h3><ul style="margin:0;padding-left:18px;">${alerts.join('')}</ul></div>` : ''}
+    ${alerts.length > 0 ? `<div class="card alerts-card"><h3 class="alerts-title">${icon('bell')} ${t('alertsTitle')}</h3><div class="alert-list">${alerts.join('')}</div></div>` : ''}
 
     <div class="grid-kpi">
-      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
-        <div class="kpi-label">${t('bankBalance')}</div>
+      <div class="card kpi-card" role="button" tabindex="0" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
+        <div class="kpi-head">
+          <div class="kpi-label">${t('bankBalance')}</div>
+          <span class="kpi-icon">${icon('treasury')}</span>
+        </div>
         <div class="kpi-val">${res.bank.saldo.toFixed(2)} €</div>
-        <div style="font-size:12px;color:var(--muted);">${escapeHtml(res.bank.lastDate)}</div>
+        <div class="kpi-sub">${escapeHtml(formatShortDate_(res.bank.lastDate))}</div>
       </div>
-      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
-        <div class="kpi-label">${t('incomes')} ${curYear || ''}</div>
+      <div class="card kpi-card" role="button" tabindex="0" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
+        <div class="kpi-head">
+          <div class="kpi-label">${t('incomes')} ${curYear || ''}</div>
+          <span class="kpi-icon is-ok">${icon('trending-up')}</span>
+        </div>
         <div class="kpi-val" style="color:var(--success);">+${yIn.toFixed(2)} €</div>
       </div>
-      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
-        <div class="kpi-label">${t('expenses')} ${curYear || ''}</div>
+      <div class="card kpi-card" role="button" tabindex="0" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
+        <div class="kpi-head">
+          <div class="kpi-label">${t('expenses')} ${curYear || ''}</div>
+          <span class="kpi-icon is-danger">${icon('trending-down')}</span>
+        </div>
         <div class="kpi-val" style="color:var(--danger);">-${yOut.toFixed(2)} €</div>
       </div>
-      <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
-        <div class="kpi-label">${ySup >= 0 ? t('surplus') : t('deficit')} ${curYear || ''}</div>
+      <div class="card kpi-card" role="button" tabindex="0" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
+        <div class="kpi-head">
+          <div class="kpi-label">${ySup >= 0 ? t('surplus') : t('deficit')} ${curYear || ''}</div>
+          <span class="kpi-icon ${ySup >= 0 ? 'is-ok' : 'is-danger'}">${icon('scale')}</span>
+        </div>
         <div class="kpi-val" style="color:${ySup >= 0 ? 'var(--success)' : 'var(--danger)'};">${ySup >= 0 ? '+' : ''}${ySup.toFixed(2)} €</div>
       </div>
     </div>
 
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-      <div>
-        <div class="kpi-label" style="margin-bottom:2px;">${t('navMyFlat')}</div>
-        <div style="font-size:16px;font-weight:700;">🏠 ${escapeHtml(s.pis || '')} · ${escapeHtml(s.nom || '')}</div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span class="card-title-icon" style="width:40px;height:40px;border-radius:12px;">${icon('myflat')}</span>
+        <div>
+          <div class="kpi-label" style="margin-bottom:2px;">${t('navMyFlat')}</div>
+          <div style="font-size:16px;font-weight:700;">${escapeHtml(s.pis || '')} · ${escapeHtml(s.nom || '')}</div>
+        </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-sm" onclick="navigate('myflat')">${t('myFlatBtn')}</button>
-        <button type="button" class="btn btn-sm btn-primary" onclick="generateMyCert()">📄 ${t('downloadCert')}</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="generateMyCert()">${icon('file')} ${t('downloadCert')}</button>
       </div>
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
       <div class="card" style="margin-bottom:0;">
-        <h3 style="margin-top:0;">📝 ${t('meetingsCleanTitle')}</h3>
-        <ul style="padding-left:18px;margin-bottom:10px;">
-          ${lastConv ? `<li><strong>${t('lastConv')}</strong> <a href="${lastConv.url}" target="_blank" rel="noopener">${escapeHtml(lastConv.name)}</a></li>` : ''}
-          ${lastActa ? `<li><strong>${t('lastActa')}</strong> <a href="${lastActa.url}" target="_blank" rel="noopener">${escapeHtml(lastActa.name)}</a></li>` : ''}
-        </ul>
+        <h3 class="card-title-row"><span class="card-title-icon">${icon('meetings')}</span> ${t('meetingsCleanTitle')}</h3>
+        <div class="doc-list">
+          ${lastConv ? `<a class="doc-link" href="${lastConv.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastConv'))}</span><br><strong>${escapeHtml(lastConv.name)}</strong></span>${icon('external-link')}</a>` : ''}
+          ${lastActa ? `<a class="doc-link" href="${lastActa.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastActa'))}</span><br><strong>${escapeHtml(lastActa.name)}</strong></span>${icon('external-link')}</a>` : ''}
+        </div>
         ${res.latestActa && res.latestActa.stats && res.latestActa.stats.total > 0 ? `
-          <div style="margin-bottom:10px;">
+          <div style="margin-bottom:12px;">
             <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">${t('complianceRate')} (${escapeHtml(res.latestActa.data)}):</div>
             <div class="progress-wrap">
               <div class="progress-track" role="progressbar" aria-valuenow="${res.latestActa.stats.percentatge}" aria-valuemin="0" aria-valuemax="100" aria-label="${t('complianceRate')}">
@@ -512,12 +543,12 @@ function renderDashboard_(res) {
               <span class="progress-label">${res.latestActa.stats.fets}/${res.latestActa.stats.total} (${res.latestActa.stats.percentatge}%)</span>
             </div>
           </div>` : ''}
-        <p class="badge badge-ok" style="margin:0;">🧹 ${t('cleaningNote')}</p>
+        <p class="badge badge-ok" style="margin:0;display:inline-flex;align-items:center;gap:6px;">${icon('sparkles')} ${t('cleaningNote')}</p>
       </div>
 
       <div class="card" style="margin-bottom:0;">
-        <h3 style="margin-top:0;">🛠️ ${t('activeWorks')} (${activeWorks.length})</h3>
-        ${activeWorks.length === 0 ? `<p style="color:var(--muted);margin:0;">${t('noActiveWorks')}</p>` : `<ul style="padding-left:18px;margin:0;">${activeWorks.slice(0, 4).map(w => `<li>${escapeHtml(w.titol)} <span class="badge">${escapeHtml(tVal(w.estat))}</span></li>`).join('')}</ul>`}
+        <h3 class="card-title-row"><span class="card-title-icon">${icon('works')}</span> ${t('activeWorks')} (${activeWorks.length})</h3>
+        ${activeWorks.length === 0 ? `<p style="color:var(--muted);margin:0;">${t('noActiveWorks')}</p>` : `<div class="doc-list" style="margin-bottom:0;">${activeWorks.slice(0, 4).map(w => `<div class="doc-link" style="cursor:default;"><span>${escapeHtml(w.titol)}</span><span class="badge">${escapeHtml(tVal(w.estat))}</span></div>`).join('')}</div>`}
       </div>
     </div>
 
