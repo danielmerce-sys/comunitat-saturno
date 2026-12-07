@@ -1781,7 +1781,14 @@ function renderMeetings_(res) {
       tabHtml = summaryHtml + actesList.map((r, idx) => renderMeetingCard(r, idx, actesList.length, true)).join('');
     }
   } else {
-    const allMeetingDocs = (res.convocatories || []).concat(res.actes || []);
+    const rawMeetingDocs = (res.convocatories || []).concat(res.actes || []);
+    const seenDocIds = new Set();
+    const allMeetingDocs = rawMeetingDocs.filter(f => {
+      const k = f.id || f.url || f.name;
+      if (seenDocIds.has(k)) return false;
+      seenDocIds.add(k);
+      return true;
+    });
     const groupsMap = {};
     allMeetingDocs.forEach(f => {
       const m = String(f.name || '').match(/^(\d{4}-\d{2}-\d{2}|\d{4}-\d{2})/);
