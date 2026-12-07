@@ -1657,6 +1657,7 @@ function renderMeetings_(res) {
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               ${r.docConvUrl ? `<a class="btn btn-sm" href="${escapeHtml(r.docConvUrl)}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(t('viewConvDoc'))} ${icon('external-link')}</a>` : ''}
               ${r.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(r.docActaUrl)}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(t('viewActaDoc'))} ${icon('external-link')}</a>` : ''}
+              ${hasActa ? `<button type="button" class="btn btn-sm ${isApprovedActa ? 'btn-primary' : ''}" onclick="printActa('${escapeHtml(r.idReunio)}')">${icon('file')} ${escapeHtml(t('printActaPdf'))}</button>` : ''}
             </div>
           </div>
 
@@ -1780,10 +1781,35 @@ function renderMeetings_(res) {
       tabHtml = summaryHtml + actesList.map((r, idx) => renderMeetingCard(r, idx, actesList.length, true)).join('');
     }
   } else {
+    const allMeetingDocs = (res.convocatories || []).concat(res.actes || []);
+    const groupsMap = {};
+    allMeetingDocs.forEach(f => {
+      const m = String(f.name || '').match(/^(\d{4}-\d{2}-\d{2}|\d{4}-\d{2})/);
+      const key = m ? m[1] : '_OTHER_';
+      if (!groupsMap[key]) groupsMap[key] = [];
+      groupsMap[key].push(f);
+    });
+    const groupKeys = Object.keys(groupsMap).sort((a, b) => {
+      if (a === '_OTHER_') return 1;
+      if (b === '_OTHER_') return -1;
+      return b.localeCompare(a);
+    });
+    const groupedHtml = groupKeys.length === 0 ? '<div class="empty-state">—</div>' : groupKeys.map(key => {
+      const label = key === '_OTHER_' ? t('otherDocsGroup') : (key.length === 10 ? formatShortDate_(key) : key);
+      const files = groupsMap[key].slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      return `
+        <div style="margin-bottom:14px;">
+          <div style="font-weight:700;font-size:13px;color:var(--primary);margin-bottom:6px;">${icon('calendar')} ${escapeHtml(label)}</div>
+          <div class="doc-list" style="margin-bottom:0;">
+            ${files.map(f => `<a class="doc-link" href="${escapeHtml(f.url)}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}
+          </div>
+        </div>`;
+    }).join('');
+
     tabHtml = `
       <div class="card">
         <h3 style="margin-top:0;">${escapeHtml(t('convAndActes'))} (Drive)</h3>
-        <div class="doc-list" style="margin-bottom:0;">${(res.convocatories || []).concat(res.actes || []).map(f => `<a class="doc-link" href="${escapeHtml(f.url)}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>
+        ${groupedHtml}
       </div>
       <div class="card">
         <h3 style="margin-top:0;">${escapeHtml(t('noticesAndRules'))}</h3>
@@ -1800,6 +1826,67 @@ function renderMeetings_(res) {
       <button type="button" role="tab" aria-selected="${tab === 'DOCS'}" class="pill-btn ${tab === 'DOCS' ? 'active' : ''}" onclick="switchMeetingsTab('DOCS')">${escapeHtml(t('tabDocsDrive'))}</button>
     </div>
     <div role="tabpanel">${tabHtml}</div>`;
+}
+
+function printActa(idReunio) {
+  const reunions = (window.STATE.cache.meetings && window.STATE.cache.meetings.reunions) || [];
+  const r = reunions.find(x => x.idReunio === idReunio);
+  if (!r) return;
+  const win = window.open('', '_blank', 'width=900,height=750');
+  if (!win) { showToast('Permet les finestres emergents per imprimir.', 'err'); return; }
+  const dateStr = formatShortDate_(r.data) || r.data || '';
+  const puntsHtml = (r.punts || []).map(pt => `
+    <div style="margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;page-break-inside:avoid;">
+      <div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;">
+        <div style="font-weight:700;font-size:14px;">${pt.ordre}. ${escapeHtml(pt.titol)}</div>
+        <div style="font-size:12px;font-weight:600;padding:2px 8px;border:1px solid #94a3b8;border-radius:999px;white-space:nowrap;">${escapeHtml(tVal(pt.decisio))}</div>
+      </div>
+      ${pt.descripcio ? `<div style="margin-top:4px;font-size:13px;color:#334155;">${escapeHtml(pt.descripcio)}</div>` : ''}
+      ${pt.detallAcord ? `<div style="margin-top:4px;font-size:13px;"><strong>${escapeHtml(t('agreementDetailLabel'))}:</strong> ${escapeHtml(pt.detallAcord)}</div>` : ''}
+      ${(pt.responsable || pt.dataLimit) ? `<div style="margin-top:4px;font-size:12px;color:#475569;">${pt.responsable ? `${escapeHtml(t('responsibleLabel'))}: ${escapeHtml(pt.responsable)}` : ''}${pt.dataLimit ? ` · ${escapeHtml(t('dueDateLabel'))}: ${escapeHtml(formatShortDate_(pt.dataLimit))}` : ''}</div>` : ''}
+    </div>`).join('');
+
+  win.document.write(`<!DOCTYPE html>
+<html lang="${window.STATE.lang || 'ca'}">
+<head>
+  <meta charset="utf-8">
+  <title>Acta ${escapeHtml(dateStr)} — Comunitat Saturno</title>
+  <style>
+    @page { margin: 18mm; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; line-height: 1.5; max-width: 800px; margin: 0 auto; padding: 20px; }
+    .hdr { border-bottom: 2px solid #0b57d0; padding-bottom: 10px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .meta { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 13px; margin-bottom: 20px; }
+    .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 48px; page-break-inside: avoid; }
+    .sig-box { border-top: 1px solid #334155; padding-top: 8px; font-size: 13px; min-height: 70px; }
+    @media print { body { padding: 0; } .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <div style="font-size:18px;font-weight:800;color:#0b57d0;">Comunitat de Propietaris Saturno</div>
+      <div style="font-size:12px;color:#475569;">Camí Nou, 14 · Caldes d'Estrac · CIF H59118687</div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:16px;font-weight:700;">ACTA (${escapeHtml(tVal(r.tipus))})</div>
+      <div style="font-size:13px;color:#475569;">${escapeHtml(dateStr)}</div>
+    </div>
+  </div>
+  <div class="meta">
+    <div><strong>${escapeHtml(t('dateLabel'))}:</strong> ${escapeHtml(dateStr)} · <strong>${escapeHtml(t('hourLabel'))}:</strong> ${escapeHtml(r.hora || '-')} · <strong>${escapeHtml(t('placeLabel'))}:</strong> ${escapeHtml(r.lloc || '-')}</div>
+    ${r.assistents ? `<div style="margin-top:4px;"><strong>${escapeHtml(t('attendeesLabel'))}:</strong> ${escapeHtml(r.assistents)}</div>` : ''}
+    ${r.observacions ? `<div style="margin-top:4px;">${escapeHtml(r.observacions)}</div>` : ''}
+  </div>
+  ${puntsHtml || '<p>—</p>'}
+  <div style="margin-top:28px;font-size:13px;">Caldes d'Estrac, ${escapeHtml(dateStr)}</div>
+  <div class="sigs">
+    <div class="sig-box">${escapeHtml(t('signaturePresident'))}</div>
+    <div class="sig-box">${escapeHtml(t('signatureSecretary'))}</div>
+  </div>
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };<\/script>
+</body>
+</html>`);
+  win.document.close();
 }
 
 function modalImportActaFromDrive() {
