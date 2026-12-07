@@ -118,8 +118,24 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   padding: 6px 8px;
   font-size: 15px;
   border-radius: 9999px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.toggle-pass:hover { background: rgba(31, 31, 31, 0.06); }
+.toggle-pass:hover { background: rgba(31, 31, 31, 0.06); color: var(--text); }
+
+/* Inline SVG Icons (Lucide / Brand Outline) */
+.icon {
+  width: 18px;
+  height: 18px;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.icon-brand { width: 20px; height: 20px; }
+.btn-sm .icon { width: 15px; height: 15px; }
+.btn-icon { padding: 6px 10px; }
 
 /* Topbar & Layout */
 .topbar {
@@ -135,7 +151,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   top: 0;
   z-index: 20;
 }
-.topbar-left { display: flex; align-items: center; gap: 12px; }
+.topbar-left { display: flex; align-items: center; gap: 10px; }
+.topbar-brand-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
 .topbar-title { font-weight: 600; font-size: 17px; letter-spacing: -0.01em; }
 .topbar-sub { color: var(--muted); font-size: 12px; }
 .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

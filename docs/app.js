@@ -3,13 +3,38 @@ const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzeTQCupLzaogre
 
 window.STATE = { token: null, session: null, lang: 'ca', activeNav: 'dashboard', cache: {} };
 
+const ICONS = {
+  dashboard: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  myflat: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  treasury: '<line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
+  meetings: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  works: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  services: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+  admin: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  'eye-off': '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>'
+};
+
+function icon(name, cls = '') {
+  const paths = ICONS[name] || '';
+  return `<svg class="icon${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
 function applyTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
   ['btn-theme', 'login-btn-theme'].forEach(id => {
     const btn = document.getElementById(id);
     if (btn) {
-      btn.textContent = isDark ? '☀️' : '🌙';
+      btn.innerHTML = icon(isDark ? 'sun' : 'moon');
       btn.setAttribute('aria-pressed', String(isDark));
     }
   });
@@ -82,7 +107,7 @@ function togglePinVisibility(inputId, btn) {
   if (!inp) return;
   const isPass = inp.type === 'password';
   inp.type = isPass ? 'text' : 'password';
-  if (btn) btn.textContent = isPass ? '🙈' : '👁️';
+  if (btn) btn.innerHTML = icon(isPass ? 'eye-off' : 'eye');
 }
 
 function openModal(title, htmlBody, isLarge) {
@@ -309,14 +334,14 @@ async function enterApp() {
 function renderSidebar() {
   const s = window.STATE.session;
   const items = [
-    { id: 'dashboard', icon: '📊', label: t('navDashboard') },
-    { id: 'myflat', icon: '🏠', label: t('navMyFlat') },
-    { id: 'treasury', icon: '💶', label: t('navTreasury') },
-    { id: 'meetings', icon: '📝', label: t('navMeetings') },
-    { id: 'works', icon: '🛠️', label: t('navWorks') },
-    { id: 'services', icon: '🧹', label: t('navServices') }
+    { id: 'dashboard', icon: icon('dashboard'), label: t('navDashboard') },
+    { id: 'myflat', icon: icon('myflat'), label: t('navMyFlat') },
+    { id: 'treasury', icon: icon('treasury'), label: t('navTreasury') },
+    { id: 'meetings', icon: icon('meetings'), label: t('navMeetings') },
+    { id: 'works', icon: icon('works'), label: t('navWorks') },
+    { id: 'services', icon: icon('services'), label: t('navServices') }
   ];
-  if (s && s.isBoard) items.push({ id: 'admin', icon: '⚙️', label: t('navAdmin') });
+  if (s && s.isBoard) items.push({ id: 'admin', icon: icon('admin'), label: t('navAdmin') });
   document.getElementById('sidebar-nav').innerHTML = items.map(it => {
     const active = window.STATE.activeNav === it.id;
     return `<button type="button" class="nav-btn ${active ? 'active' : ''}" ${active ? 'aria-current="page"' : ''} onclick="navigate('${it.id}')">${it.icon} ${escapeHtml(it.label)}</button>`;
@@ -364,7 +389,7 @@ function renderSectionFromCache_(id, res) {
 }
 
 function toolbarHtml_(title) {
-  return `<div class="section-toolbar"><h2 style="margin:0;font-size:18px;">${escapeHtml(title)}</h2><button type="button" class="btn btn-sm" onclick="forceRefreshTab()">🔄 ${t('refresh')}</button></div>`;
+  return `<div class="section-toolbar"><h2 style="margin:0;font-size:18px;">${escapeHtml(title)}</h2><button type="button" class="btn btn-sm" onclick="forceRefreshTab()">${icon('refresh')} ${t('refresh')}</button></div>`;
 }
 
 function onGasError(err) {
@@ -422,22 +447,22 @@ function renderDashboard_(res) {
   if (s.isBoard) {
     const isEs = window.STATE.lang === 'es';
     if (res.bank.pendingReview > 0) {
-      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); window._trTab='MOVS'; window._trYear='ALL'; window._trCatFilter=null; window._trFilter='PEND'; navigate('treasury');">${isEs ? `⚠️ Tienes <strong>${res.bank.pendingReview}</strong> movimientos bancarios pendientes de revisar` : `⚠️ Tens <strong>${res.bank.pendingReview}</strong> moviments bancaris pendents de revisar`}</a></li>`);
+      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); window._trTab='MOVS'; window._trYear='ALL'; window._trCatFilter=null; window._trFilter='PEND'; navigate('treasury');">${icon('alert')} ${isEs ? `Tienes <strong>${res.bank.pendingReview}</strong> movimientos bancarios pendientes de revisar` : `Tens <strong>${res.bank.pendingReview}</strong> moviments bancaris pendents de revisar`}</a></li>`);
     }
     const insRen = (sv.configItems || []).find(c => c.clau === 'Data_Renovacio');
     if (insRen && !insRen.valor) {
-      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); navigate('services');">${isEs ? '📅 Falta indicar la fecha de renovación del seguro en Servicios' : '📅 Falta indicar la data de renovació de l\'assegurança a Serveis'}</a></li>`);
+      alerts.push(`<li style="margin-bottom:6px;"><a href="#" onclick="event.preventDefault(); navigate('services');">${icon('calendar')} ${isEs ? 'Falta indicar la fecha de renovación del seguro en Servicios' : 'Falta indicar la data de renovació de l\'assegurança a Serveis'}</a></li>`);
     }
     const propVeins = (res.topics || []).filter(tp => tp.prioritat === 'Proposta veí');
     if (propVeins.length > 0) {
-      alerts.push(`<li><a href="#" onclick="event.preventDefault(); navigate('meetings');">${isEs ? `💬 Hay <strong>${propVeins.length}</strong> propuestas nuevas de vecinos en Reuniones` : `💬 Hi ha <strong>${propVeins.length}</strong> propostes noves de veïns a Reunions`}</a></li>`);
+      alerts.push(`<li><a href="#" onclick="event.preventDefault(); navigate('meetings');">${icon('message')} ${isEs ? `Hay <strong>${propVeins.length}</strong> propuestas nuevas de vecinos en Reuniones` : `Hi ha <strong>${propVeins.length}</strong> propostes noves de veïns a Reunions`}</a></li>`);
     }
   }
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navDashboard'))}
 
-    ${alerts.length > 0 ? `<div class="card" style="border-color:var(--warning);background:var(--warning-bg);"><h3 style="margin-top:0;color:var(--warning);">🔔 ${t('alertsTitle')}</h3><ul style="margin:0;padding-left:18px;">${alerts.join('')}</ul></div>` : ''}
+    ${alerts.length > 0 ? `<div class="card" style="border-color:var(--warning);background:var(--warning-bg);"><h3 style="margin-top:0;color:var(--warning);display:flex;align-items:center;gap:8px;">${icon('bell')} ${t('alertsTitle')}</h3><ul style="margin:0;padding-left:18px;">${alerts.join('')}</ul></div>` : ''}
 
     <div class="grid-kpi">
       <div class="card" role="button" tabindex="0" style="cursor:pointer;" onclick="navigate('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('treasury');}">
@@ -526,11 +551,11 @@ function renderMyFlat_(res) {
         <label for="pf-pin">${t('newPin')}</label>
         <div class="input-pass-wrap">
           <input id="pf-pin" type="password" minlength="4" maxlength="12" placeholder="••••">
-          <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="Mostrar PIN">👁️</button>
+          <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="Mostrar PIN">${icon('eye')}</button>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button type="submit" class="btn btn-primary">${t('save')}</button>
-          <button type="button" class="btn" onclick="generateMyCert()">📄 ${t('downloadCert')}</button>
+          <button type="button" class="btn" onclick="generateMyCert()">${icon('file')} ${t('downloadCert')}</button>
         </div>
       </form>
     </div>
