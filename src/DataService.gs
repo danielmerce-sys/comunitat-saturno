@@ -179,65 +179,110 @@ function formatPisCell_(val) {
   return String(val || '').trim();
 }
 
+function getResidentsTable_() {
+  const ss = getMasterSpreadsheet();
+  let sheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
+  if (!sheet) {
+    sheet = ss.insertSheet(CONFIG.SHEETS.RESIDENTS);
+    sheet.getRange(1, 1).setValue('Residents / Llogaters').setFontWeight('bold');
+    sheet.getRange(2, 1, 1, 7).setValues([['ID', 'Pis', 'Nom', 'Cognoms', 'Correu', 'Telèfon', 'Notes']]).setFontWeight('bold');
+  }
+
+  const lastRow = Math.min(Math.max(sheet.getLastRow(), 2), 150);
+  const lastCol = Math.min(Math.max(sheet.getLastColumn(), 7), 15);
+  const maxScan = Math.min(lastRow, 10);
+  let headerRow = 2;
+  let foundHeader = false;
+  for (let r = 1; r <= maxScan; r++) {
+    const vals = sheet.getRange(r, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toLowerCase());
+    if (vals.includes('pis') && (vals.includes('nom') || vals.includes('correu') || vals.includes('telèfon') || vals.includes('telefon'))) {
+      headerRow = r;
+      foundHeader = true;
+      break;
+    }
+  }
+
+  let colMap = { pis: 1, nom: 2, cognoms: 3, correu: 4, telefon: 5 };
+  if (foundHeader) {
+    const headers = sheet.getRange(headerRow, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toLowerCase());
+    const findCol = (names, fallback) => {
+      const idx = headers.findIndex(h => names.includes(h));
+      return idx !== -1 ? idx : fallback;
+    };
+    colMap = {
+      pis: findCol(['pis', 'piso'], 1),
+      nom: findCol(['nom', 'nombre'], 2),
+      cognoms: findCol(['cognoms', 'apellidos'], 3),
+      correu: findCol(['correu', 'correo', 'email'], 4),
+      telefon: findCol(['telèfon', 'telefon', 'teléfono', 'telefono', 'tel'], 5)
+    };
+  }
+
+  const dataStart = headerRow + 1;
+  const rows = [];
+  let lastNonEmptyRow = headerRow;
+  if (sheet.getLastRow() >= dataStart) {
+    const data = sheet.getRange(dataStart, 1, Math.min(sheet.getLastRow(), 150) - headerRow, lastCol).getValues();
+    data.forEach((r, i) => {
+      const rowNum = i + dataStart;
+      const pis = formatPisCell_(r[colMap.pis]);
+      const nom = String(r[colMap.nom] || '').trim();
+      const cognoms = String(r[colMap.cognoms] || '').trim();
+      const correu = String(r[colMap.correu] || '').trim();
+      const telefon = String(r[colMap.telefon] || '').trim();
+      if (pis || nom || cognoms || correu || telefon) {
+        lastNonEmptyRow = rowNum;
+        rows.push({ rowNumber: rowNum, pis, nom, cognoms, correu, telefon });
+      }
+    });
+  }
+
+  return { sheet, headerRow, colMap, rows, lastNonEmptyRow };
+}
+
 function getResidentsMap_() {
   const map = {};
-  const resSheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
-  if (!resSheet || resSheet.getLastRow() < 3) return map;
-  const resLastRow = Math.min(resSheet.getLastRow(), 80);
-  const resData = resSheet.getRange(3, 1, resLastRow - 2, 7).getValues();
-  resData.forEach(r => {
-    const pis = formatPisCell_(r[1]);
-    if (!pis) return;
-    map[pis.toLowerCase()] = {
-      nom: String(r[2] || '').trim(),
-      cognoms: String(r[3] || '').trim(),
-      correu: String(r[4] || '').trim(),
-      telefon: String(r[5] || '').trim()
+  const tbl = getResidentsTable_();
+  tbl.rows.forEach(r => {
+    if (!r.pis) return;
+    map[r.pis.toLowerCase()] = {
+      nom: r.nom,
+      cognoms: r.cognoms,
+      correu: r.correu,
+      telefon: r.telefon
     };
   });
   return map;
 }
 
 function upsertResidentByPis_(pis, data) {
-  const cleanPis = String(pis || '').trim();
+  const cleanPis = formatPisCell_(pis);
   if (!cleanPis) throw new Error('Pis no vàlid.');
-  const ss = getMasterSpreadsheet();
-  let resSheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
-  if (!resSheet) {
-    resSheet = ss.insertSheet(CONFIG.SHEETS.RESIDENTS);
-    resSheet.getRange(1, 1).setValue('Residents / Llogaters').setFontWeight('bold');
-    resSheet.getRange(2, 1, 1, 7).setValues([['ID', 'Pis', 'Nom', 'Cognoms', 'Correu', 'Telèfon', 'Notes']]).setFontWeight('bold');
-  }
+  const tbl = getResidentsTable_();
+  const sheet = tbl.sheet;
+  const cm = tbl.colMap;
+
   const nom = String((data && data.nom) || '').trim();
   const cognoms = String((data && data.cognoms) || '').trim();
   const correu = String((data && data.correu) || '').trim();
   const telefon = String((data && data.telefon) || '').trim();
   const isEmpty = !nom && !cognoms && !correu && !telefon;
 
-  let matchRow = -1;
-  if (resSheet.getLastRow() >= 3) {
-    const lastR = Math.min(resSheet.getLastRow(), 80);
-    const vals = resSheet.getRange(3, 1, lastR - 2, 2).getValues();
-    const idx = vals.findIndex(r => formatPisCell_(r[1]).toLowerCase() === cleanPis.toLowerCase());
-    if (idx !== -1) matchRow = idx + 3;
-  }
-
+  const existing = tbl.rows.find(r => r.pis.toLowerCase() === cleanPis.toLowerCase());
   if (isEmpty) {
-    if (matchRow !== -1) {
-      resSheet.deleteRow(matchRow);
+    if (existing) {
+      sheet.deleteRow(existing.rowNumber);
     }
     SpreadsheetApp.flush();
     return { ok: true, cleared: true };
   }
 
-  if (matchRow !== -1) {
-    resSheet.getRange(matchRow, 2).setNumberFormat('@');
-    resSheet.getRange(matchRow, 2, 1, 5).setValues([[cleanPis, nom, cognoms, correu, telefon]]);
-  } else {
-    const targetRow = Math.max(3, resSheet.getLastRow() + 1);
-    resSheet.getRange(targetRow, 2).setNumberFormat('@');
-    resSheet.getRange(targetRow, 1, 1, 6).setValues([['RES-' + Date.now().toString().slice(-4), cleanPis, nom, cognoms, correu, telefon]]);
-  }
+  const targetRow = existing ? existing.rowNumber : (tbl.lastNonEmptyRow + 1);
+  sheet.getRange(targetRow, cm.pis + 1).setNumberFormat('@').setValue(cleanPis);
+  sheet.getRange(targetRow, cm.nom + 1).setValue(nom);
+  sheet.getRange(targetRow, cm.cognoms + 1).setValue(cognoms);
+  sheet.getRange(targetRow, cm.correu + 1).setValue(correu);
+  sheet.getRange(targetRow, cm.telefon + 1).setValue(telefon);
   SpreadsheetApp.flush();
   return { ok: true };
 }
