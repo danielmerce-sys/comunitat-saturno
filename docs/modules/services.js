@@ -106,17 +106,24 @@ function renderServices_(res) {
     if (c.seccio && !secNames.includes(c.seccio)) secNames.push(c.seccio);
   });
 
+  const dashSections = Array.isArray(res.dashboardSections) ? res.dashboardSections : ['Assegurança', 'Neteja'];
+
   const serviceCards = secNames.map(sec => {
     const isIns = (sec === 'Assegurança');
+    const isOnDash = dashSections.includes(sec);
     const cardKey = 'sec:' + sec;
     const extraDocs = isIns && (res.assegurancaFiles || []).some(f => !f.isFolder) ? `
       <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
       <div class="doc-list" style="margin-bottom:0;">${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>` : '';
     const boardToolbar = res.isBoard ? `
       <div class="md-accordion-toolbar">
-        <div style="display:flex;gap:6px;align-items:center;">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceSection(this, -1)" aria-label="${escapeHtml(t('moveUp'))}">${icon('chevron-up')}</button>
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceSection(this, 1)" aria-label="${escapeHtml(t('moveDown'))}">${icon('chevron-down')}</button>
+          <label class="check-row" style="margin:0 0 0 6px;font-size:13px;">
+            <input type="checkbox" data-sec="${escapeHtml(sec)}" ${isOnDash ? 'checked' : ''} onchange="toggleServiceDashboard(this.dataset.sec, this.checked, this)">
+            ${escapeHtml(t('showOnDashboard'))}
+          </label>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn btn-sm" data-sec="${escapeHtml(sec)}" onclick="modalEditService(null, this.dataset.sec)">${icon('plus')} ${t('addField')}</button>
@@ -130,6 +137,7 @@ function renderServices_(res) {
           <summary class="md-accordion-summary">
             <span class="md-accordion-title">${dragHandle}${secIcon(sec)} ${escapeHtml(secTitle(sec))}</span>
             <span class="md-accordion-right">
+              ${res.isBoard && isOnDash ? `<span class="badge badge-info" style="font-size:11px;">${escapeHtml(t('navDashboard'))}</span>` : ''}
               <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
             </span>
           </summary>
@@ -183,6 +191,42 @@ function persistServicesOrder_() {
     saveDataCache_();
   }
   callApi('saveServicesOrder', window.STATE.token, order).catch(err => onGasError(err));
+}
+
+async function toggleServiceDashboard(sec, checked, cb) {
+  const srv = window.STATE.cache.services || {};
+  const prev = Array.isArray(srv.dashboardSections) ? srv.dashboardSections.slice() : ['Assegurança', 'Neteja'];
+  const next = checked
+    ? (prev.includes(sec) ? prev : prev.concat([sec]))
+    : prev.filter(s => s !== sec);
+  if (cb) cb.disabled = true;
+  try {
+    await callApi('saveServicesDashboard', window.STATE.token, next);
+    if (window.STATE.cache.services) {
+      window.STATE.cache.services.dashboardSections = next;
+      saveDataCache_();
+    }
+    const card = cb && cb.closest ? cb.closest('.md-accordion') : null;
+    const right = card ? card.querySelector('.md-accordion-right') : null;
+    if (right) {
+      const existing = right.querySelector('.badge-info');
+      if (checked && !existing) {
+        const badge = document.createElement('span');
+        badge.className = 'badge badge-info';
+        badge.style.fontSize = '11px';
+        badge.textContent = t('navDashboard');
+        right.insertBefore(badge, right.firstChild);
+      } else if (!checked && existing) {
+        existing.remove();
+      }
+    }
+    showToast(t('savedOk'), 'ok');
+  } catch (err) {
+    if (cb) cb.checked = !checked;
+    onGasError(err);
+  } finally {
+    if (cb) cb.disabled = false;
+  }
 }
 
 function updateServiceSectionArrows_() {

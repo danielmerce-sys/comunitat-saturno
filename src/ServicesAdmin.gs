@@ -109,7 +109,16 @@ function getServicesData(token) {
     if (rawOrder) order = JSON.parse(rawOrder);
   } catch (e) {}
 
-  return { ok: true, isBoard: session.isBoard, proveidors: [], configItems, assegurancaFiles, order };
+  let dashboardSections = null;
+  try {
+    const rawDash = PropertiesService.getScriptProperties().getProperty('SERVEIS_DASHBOARD');
+    if (rawDash !== null && rawDash !== '') dashboardSections = JSON.parse(rawDash);
+  } catch (e) {}
+  if (!Array.isArray(dashboardSections)) {
+    dashboardSections = ['Assegurança', 'Neteja'];
+  }
+
+  return { ok: true, isBoard: session.isBoard, proveidors: [], configItems, assegurancaFiles, order, dashboardSections };
 }
 
 function saveServicesOrder(token, order) {
@@ -119,6 +128,15 @@ function saveServicesOrder(token, order) {
     PropertiesService.getScriptProperties().setProperty('SERVEIS_ORDER', JSON.stringify(clean));
     syncServicesSheetsOrder_(clean);
     return { ok: true };
+  });
+}
+
+function saveServicesDashboard(token, sections) {
+  requireBoard_(token);
+  return withScriptLock_(() => {
+    const clean = Array.isArray(sections) ? sections.map(x => String(x || '').trim()).filter(Boolean) : [];
+    PropertiesService.getScriptProperties().setProperty('SERVEIS_DASHBOARD', JSON.stringify(clean));
+    return { ok: true, dashboardSections: clean };
   });
 }
 

@@ -230,18 +230,35 @@ function renderDashboard_(res) {
 
     ${(() => {
       const items = sv.configItems || [];
-      const findVal = (secRe, keyRe) => {
-        const it = items.find(c => secRe.test(c.seccio || '') && keyRe.test(String(c.clau || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
-        const v = it ? String(it.valor || '').trim() : '';
-        return isBogusEpochDate_(v) ? '' : v;
-      };
-      const insComp = findVal(/asseguran/i, /companyia/i);
-      const insTel = findVal(/asseguran/i, /tel|mobil|movil/i);
-      const cleanEmp = findVal(/neteja/i, /empresa/i);
-      const cleanTel = findVal(/neteja/i, /tel|mobil|movil/i);
-      const insTelHtml = linkifyPhonesHtml_(insTel, false);
-      const cleanTelHtml = linkifyPhonesHtml_(cleanTel, false);
-      if (!insComp && !insTelHtml && !cleanEmp && !cleanTelHtml) return '';
+      const dashSections = Array.isArray(sv.dashboardSections) ? sv.dashboardSections : ['Assegurança', 'Neteja'];
+      if (dashSections.length === 0) return '';
+      const savedOrder = Array.isArray(sv.order) ? sv.order : [];
+      const orderedDash = dashSections.slice().sort((a, b) => {
+        const ia = savedOrder.indexOf('sec:' + a);
+        const ib = savedOrder.indexOf('sec:' + b);
+        if (ia === -1 && ib === -1) return 0;
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      });
+      const secLabel = (sec) => sec === 'Neteja' ? t('cleaningTitle') : (sec === 'Assegurança' ? t('insuranceTitle') : sec);
+      const normKey = (k) => String(k || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const cards = orderedDash.map(sec => {
+        const secItems = items.filter(c => c.seccio === sec);
+        if (secItems.length === 0) return '';
+        const nameItem = secItems.find(c => /companyia|empresa|proveidor|nom|contacte/.test(normKey(c.clau))) ||
+          secItems.find(c => !/tel|mobil|movil|whatsapp|data|fecha|renovaci|freq/.test(normKey(c.clau)));
+        const rawName = nameItem ? String(nameItem.valor || '').trim() : '';
+        const nameVal = (rawName && !isBogusEpochDate_(rawName)) ? rawName : '';
+        const phoneLinks = secItems
+          .filter(c => /tel|mobil|movil|whatsapp/.test(normKey(c.clau)) || /\d{7,}/.test(String(c.valor || '').replace(/\D/g, '')))
+          .map(c => linkifyPhonesHtml_(c.valor, false))
+          .filter(Boolean)
+          .filter(html => html.includes('href="tel:'));
+        if (!nameVal && phoneLinks.length === 0) return '';
+        return `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(secLabel(sec))}</div><div><strong>${escapeHtml(nameVal || '—')}</strong>${phoneLinks.length > 0 ? ` · ${phoneLinks.join(' · ')}` : ''}</div></div>`;
+      }).filter(Boolean);
+      if (cards.length === 0) return '';
       return `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
@@ -249,8 +266,7 @@ function renderDashboard_(res) {
             <button type="button" class="btn btn-sm" onclick="navigate('services')">${escapeHtml(t('viewServicesBtn'))}</button>
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
-            ${(insComp || insTelHtml) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('insuranceTitle'))}</div><div><strong>${escapeHtml(insComp || '—')}</strong>${insTelHtml ? ` · ${insTelHtml}` : ''}</div></div>` : ''}
-            ${(cleanEmp || cleanTelHtml) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('cleaningTitle'))}</div><div><strong>${escapeHtml(cleanEmp || '—')}</strong>${cleanTelHtml ? ` · ${cleanTelHtml}` : ''}</div></div>` : ''}
+            ${cards.join('')}
           </div>
         </div>`;
     })()}`;
