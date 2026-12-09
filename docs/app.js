@@ -2230,6 +2230,9 @@ function silentRefresh_(section) {
   const args = section === 'treasury' ? [window.STATE.token, (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_()] : [window.STATE.token];
   callApi(action, ...args).then(res => {
     window.STATE.cache[section] = res;
+    if (section === 'treasury' && res && res.quotaYear === getCurrentYearSuffix_()) {
+      window.STATE.cache.currentQuotas = { year: res.quotaYear, quotas: res.quotas };
+    }
     saveDataCache_();
     if (window.STATE.activeNav === section) renderer(res);
   }).catch(() => {});
