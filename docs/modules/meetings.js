@@ -367,7 +367,7 @@ function renderMeetings_(res) {
         <div style="margin-bottom:14px;">
           <div style="font-weight:700;font-size:13px;color:var(--primary);margin-bottom:6px;">${icon('calendar')} ${escapeHtml(label)}</div>
           <div class="doc-list" style="margin-bottom:0;">
-            ${files.map(f => `<a class="doc-link" href="${escapeHtml(f.url)}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}
+            ${files.map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}
           </div>
         </div>`;
     }).join('');
@@ -379,7 +379,7 @@ function renderMeetings_(res) {
       </div>
       <div class="card">
         <h3 style="margin-top:0;">${escapeHtml(t('noticesAndRules'))}</h3>
-        <div class="doc-list" style="margin-bottom:0;">${(res.altresDocs || []).concat(res.comunicats || []).map(f => `<a class="doc-link" href="${escapeHtml(f.url)}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>
+        <div class="doc-list" style="margin-bottom:0;">${(res.altresDocs || []).concat(res.comunicats || []).map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>
       </div>`;
   }
 

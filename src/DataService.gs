@@ -122,12 +122,14 @@ function getLatestBankBalance_(ctx) {
   let res;
   const validRows = vals.filter(r => r[0]);
   if (validRows.length > 0) {
-    let latestRow = validRows[validRows.length - 1];
+    let latestIdx = validRows.length - 1;
+    let latestRow = validRows[latestIdx];
     let latestMs = parseBankDateMs_(latestRow[1]);
     validRows.forEach((r, idx) => {
       const ms = parseBankDateMs_(r[1]);
-      if (ms > latestMs || (ms === latestMs && idx > validRows.indexOf(latestRow))) {
+      if (ms > latestMs || (ms === latestMs && idx > latestIdx)) {
         latestMs = ms;
+        latestIdx = idx;
         latestRow = r;
       }
     });

@@ -36,8 +36,8 @@ function renderMyFlat_(res) {
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;">
           ${qDefs.map(d => {
-            const m = myQuota.months[d.idx] || { val: '' };
-            const v = m.val || '';
+            const firstNonEmpty = [0, 1, 2].map(off => myQuota.months[d.idx + off]).find(m => m && m.val !== '');
+            const v = firstNonEmpty ? firstNonEmpty.val : '';
             return `<div style="padding:10px;border-radius:10px;background:var(--surface-low);border:1px solid var(--border);text-align:center;">
               <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">${d.label}</div>
               <span class="badge ${v ? 'badge-ok' : 'badge-warn'}">${v ? (isNaN(Number(v)) ? escapeHtml(v) : escapeHtml(v + ' €')) : escapeHtml(t('pendingLabel'))}</span>

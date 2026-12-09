@@ -14,7 +14,7 @@ function renderWorks_(res) {
       if (n.isFolder) {
         return `<li><details class="drive-folder-details" open><summary>${icon('folder')} ${escapeHtml(n.name)}</summary>${renderTree(n.children || [])}</details></li>`;
       }
-      return `<li><a href="${escapeHtml(n.url)}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(n.name)}</a></li>`;
+      return `<li><a href="${escapeHtml(safeUrl_(n.url))}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(n.name)}</a></li>`;
     }).join('') + '</ul>';
   };
 
@@ -41,7 +41,7 @@ function renderWorks_(res) {
           <h3 style="margin:0;">${icon('meetings')} ${escapeHtml(t('currentActaWorksTitle'))} (${caPoints.length})</h3>
           <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(formatShortDate_(ca.data))} · ${escapeHtml(tVal(ca.tipus))}</div>
         </div>
-        ${ca.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(ca.docActaUrl)}" target="_blank" rel="noopener">${icon('external-link')} ${escapeHtml(t('viewActaDoc'))}</a>` : ''}
+        ${ca.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(safeUrl_(ca.docActaUrl))}" target="_blank" rel="noopener">${icon('external-link')} ${escapeHtml(t('viewActaDoc'))}</a>` : ''}
       </div>
       ${caPoints.length === 0 ? `<div class="empty-state">${escapeHtml(t('noCurrentActaWorks'))}</div>` : `
         <div class="point-list">

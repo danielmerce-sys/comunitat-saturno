@@ -296,14 +296,28 @@ function saveMeeting(token, payload) {
   });
 }
 
-function markTopicStatusById_(topicId, newStatus) {
+function markTopicsStatusBatch_(updatesById) {
+  const keys = Object.keys(updatesById || {});
+  if (keys.length === 0) return;
   const tSheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
   if (!tSheet || tSheet.getLastRow() < 2) return;
-  const ids = tSheet.getRange(2, 1, tSheet.getLastRow() - 1, 1).getValues();
-  const idx = ids.findIndex(r => String(r[0]) === String(topicId));
-  if (idx !== -1) {
-    tSheet.getRange(idx + 2, 6).setValue(newStatus);
+  const numRows = tSheet.getLastRow() - 1;
+  const vals = tSheet.getRange(2, 1, numRows, 6).getValues();
+  let changed = false;
+  for (let i = 0; i < vals.length; i++) {
+    const id = String(vals[i][0] || '').trim();
+    if (id && updatesById[id]) {
+      vals[i][5] = updatesById[id];
+      changed = true;
+    }
   }
+  if (changed) {
+    tSheet.getRange(2, 1, numRows, 6).setValues(vals);
+  }
+}
+
+function markTopicStatusById_(topicId, newStatus) {
+  markTopicsStatusBatch_({ [String(topicId)]: newStatus });
 }
 
 function saveMeetingPoint(token, payload) {
@@ -464,16 +478,30 @@ function transferConvocatoriaToActa(token, payload) {
 
     // Opcional: retornar punts ajornats a Temes_Pendents o marcar els resolts
     const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-    meeting.punts.forEach(pt => {
-      if (pt.decisio === 'No aprovat' || pt.decisio === 'Ajornat' || !pt.requereixActuacio) {
-        pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
+    if (pSheet && pSheet.getLastRow() >= 2 && meeting.punts.length > 0) {
+      const pNumRows = pSheet.getLastRow() - 1;
+      const execCol = pSheet.getRange(2, 10, pNumRows, 1).getValues();
+      let execChanged = false;
+      const topicUpdates = {};
+      meeting.punts.forEach(pt => {
+        if (pt.decisio === 'No aprovat' || pt.decisio === 'Ajornat' || !pt.requereixActuacio) {
+          const idx = pt.rowNumber - 2;
+          if (idx >= 0 && idx < execCol.length) {
+            execCol[idx][0] = 'N/A';
+            execChanged = true;
+          }
+        }
+        if (pt.origenTemaId && pt.decisio === 'Aprovat') {
+          topicUpdates[String(pt.origenTemaId).trim()] = 'Resolt';
+        } else if (pt.origenTemaId && pt.decisio === 'Ajornat') {
+          topicUpdates[String(pt.origenTemaId).trim()] = 'Obert';
+        }
+      });
+      if (execChanged) {
+        pSheet.getRange(2, 10, pNumRows, 1).setValues(execCol);
       }
-      if (pt.origenTemaId && pt.decisio === 'Aprovat') {
-        markTopicStatusById_(pt.origenTemaId, 'Resolt');
-      } else if (pt.origenTemaId && pt.decisio === 'Ajornat') {
-        markTopicStatusById_(pt.origenTemaId, 'Obert');
-      }
-    });
+      markTopicsStatusBatch_(topicUpdates);
+    }
 
     SpreadsheetApp.flush();
     return docRes;
@@ -491,15 +519,27 @@ function approveActa(token, idReunio) {
     rSheet.getRange(meeting.rowNumber, 6).setValue('Acta_Aprovada');
 
     const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
-    meeting.punts.forEach(pt => {
-      if (pt.decisio === 'Aprovat' && pt.requereixActuacio) {
-        if (!pt.estatExecucio || pt.estatExecucio === 'N/A') {
-          pSheet.getRange(pt.rowNumber, 10).setValue('No fet');
+    if (pSheet && pSheet.getLastRow() >= 2 && meeting.punts.length > 0) {
+      const pNumRows = pSheet.getLastRow() - 1;
+      const execCol = pSheet.getRange(2, 10, pNumRows, 1).getValues();
+      let execChanged = false;
+      meeting.punts.forEach(pt => {
+        const idx = pt.rowNumber - 2;
+        if (idx < 0 || idx >= execCol.length) return;
+        if (pt.decisio === 'Aprovat' && pt.requereixActuacio) {
+          if (!pt.estatExecucio || pt.estatExecucio === 'N/A') {
+            execCol[idx][0] = 'No fet';
+            execChanged = true;
+          }
+        } else {
+          execCol[idx][0] = 'N/A';
+          execChanged = true;
         }
-      } else {
-        pSheet.getRange(pt.rowNumber, 10).setValue('N/A');
+      });
+      if (execChanged) {
+        pSheet.getRange(2, 10, pNumRows, 1).setValues(execCol);
       }
-    });
+    }
 
     SpreadsheetApp.flush();
     return { ok: true };

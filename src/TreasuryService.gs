@@ -73,8 +73,11 @@ function getTreasuryData(token, yearSuffix, ctx) {
     totalCollected += Number(String(q.total || '0').replace(',', '.')) || 0;
     let paidCount = 0;
     qCheckIndices.forEach(idx => {
-      const m = q.months[idx];
-      if (m && m.val !== '') paidCount++;
+      const hasAny = [0, 1, 2].some(offset => {
+        const m = q.months[idx + offset];
+        return m && m.val !== '';
+      });
+      if (hasAny) paidCount++;
       else pendingQuotas++;
     });
     if (paidCount === 4) paidFlats++;
@@ -237,9 +240,11 @@ function updateBankMovement(token, idHash, categoria, estat, referencia, linkDer
 
     if (linkDerrama && linkDerrama.idDerrama && linkDerrama.pis && categoria === 'Derrama') {
       const movRow = sheet.getRange(row, 1, 1, 5).getValues()[0];
-      const movDate = formatSheetDate_(movRow[1]) || Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
-      const movAmt = Math.abs(Number(movRow[3]) || 0);
-      reconcileDerramaPaymentInternal_(linkDerrama.idDerrama, linkDerrama.pis, movAmt, movDate, idHash);
+      const rawAmt = Number(movRow[3]) || 0;
+      if (rawAmt > 0) {
+        const movDate = formatSheetDate_(movRow[1]) || Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+        reconcileDerramaPaymentInternal_(linkDerrama.idDerrama, linkDerrama.pis, rawAmt, movDate, idHash);
+      }
     }
 
     SpreadsheetApp.flush();
@@ -389,11 +394,17 @@ function saveDerrama(token, payload) {
       ]]);
 
       if (payload.updatePendingAmounts && importPerPis >= 0 && pSheet.getLastRow() >= 2) {
-        const pRows = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 9).getValues();
+        const numPRows = pSheet.getLastRow() - 1;
+        const pRows = pSheet.getRange(2, 1, numPRows, 9).getValues();
+        let changed = false;
         for (let i = 0; i < pRows.length; i++) {
           if (String(pRows[i][0]).trim() === idDerrama && String(pRows[i][6]).trim() === 'Pendent') {
-            pSheet.getRange(i + 2, 4).setValue(importPerPis);
+            pRows[i][3] = importPerPis;
+            changed = true;
           }
+        }
+        if (changed) {
+          pSheet.getRange(2, 1, numPRows, 9).setValues(pRows);
         }
       }
     } else {

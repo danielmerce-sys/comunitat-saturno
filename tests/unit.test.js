@@ -370,3 +370,58 @@ test('updateQuotaColumnBatch resolves rows by pis and updates totals (mocked She
   assert.equal(sheetData[2][3], 180);
   assert.equal(sheetData[3][3], 180.5);
 });
+
+test('getLatestBankBalance_ picks latest movement chronologically and counts pending', () => {
+  const mockSs = createMockSpreadsheet({
+    Moviments_Banc: [
+      ['ID_Hash', 'Data', 'Concepte', 'Import', 'Saldo', 'Tipus', 'Categoria', 'Estat_Conciliacio', 'Referencia_Pis_Factura', 'Data_Importacio'],
+      ['H1', '01/03/2026', 'MOV 1', 100, 1000, 'Ingrés', 'Altres', 'Conciliat', '', ''],
+      ['H2', '05/03/2026', 'MOV 2', -50, 950, 'Despesa', 'Altres', 'Pendent de revisar', '', ''],
+      ['H3', '02/03/2026', 'MOV 3', 200, 1150, 'Ingrés', 'Altres', 'Pendent de revisar', '', '']
+    ]
+  });
+  gas.SpreadsheetApp = {
+    getActiveSpreadsheet: () => mockSs,
+    flush: () => {}
+  };
+  const bal = gas.getLatestBankBalance_({});
+  assert.equal(bal.saldo, 950);
+  assert.equal(bal.lastDate, '05/03/2026');
+  assert.equal(bal.pendingReview, 2);
+});
+
+test('saveDerrama updates pending amounts in batch when updatePendingAmounts is true', () => {
+  const mockSs = createMockSpreadsheet({
+    Derrames: [
+      ['ID_Derrama', 'Titol', 'Descripcio', 'Any', 'Import_Total', 'Import_Per_Pis', 'Data_Limit', 'Estat', 'ID_Obra', 'ID_Punt_Acta', 'Data_Creacio'],
+      ['DER-1', 'Test', '', '2026', 600, 300, '2026-07-31', 'Activa', '', '', '2026-06-01']
+    ],
+    Derrames_Pagaments: [
+      ['ID_Derrama', 'Pis', 'Nom', 'Import_Assignat', 'Import_Pagat', 'Data_Pagament', 'Estat', 'ID_Moviment_Banc', 'Notes'],
+      ['DER-1', '1-1', 'Anna', 300, 0, '', 'Pendent', '', ''],
+      ['DER-1', '2-1', 'Marc', 300, 300, '2026-06-02', 'Pagat', '', '']
+    ]
+  });
+  gas.SpreadsheetApp = {
+    getActiveSpreadsheet: () => mockSs,
+    flush: () => {}
+  };
+  gas.LockService = {
+    getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} })
+  };
+  const cache = gas.CacheService.getScriptCache();
+  cache.put('sess_tok_board2', JSON.stringify({ pis: '2-1', rol: 'President', isBoard: true }));
+
+  gas.saveDerrama('tok_board2', {
+    idDerrama: 'DER-1',
+    titol: 'Test Updated',
+    importPerPis: 350,
+    importTotal: 700,
+    estat: 'Activa',
+    updatePendingAmounts: true
+  });
+
+  const pData = mockSs.getSheetByName('Derrames_Pagaments')._data;
+  assert.equal(pData[1][3], 350); // Pendent updated
+  assert.equal(pData[2][3], 300); // Pagat unchanged
+});

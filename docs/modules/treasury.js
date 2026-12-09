@@ -118,10 +118,15 @@ function renderTreasury_(res) {
   }
 
   const monthFilter = window._trMonth || null; // 1..12
+  const searchQ = String(window._trSearch || '').trim().toLowerCase();
   const movsAfterFilters = filteredMovs.filter(m => {
     if (monthFilter) {
       const p = parseDateDMY_(m.data);
       if (!p || p.m !== monthFilter) return false;
+    }
+    if (searchQ) {
+      const hay = `${m.concepte || ''} ${m.referencia || ''} ${m.categoria || ''} ${Number(m.import || 0).toFixed(2)}`.toLowerCase();
+      if (!hay.includes(searchQ)) return false;
     }
     return true;
   });
@@ -267,9 +272,8 @@ function renderTreasury_(res) {
         ${buildTreasuryMovsTableHtml_(movsAfterFilters, res.isBoard, cats)}
       </div>
     </div>
-    <div class="card"><h3 style="margin-top:0;">${t('taxesBankDocs')}</h3><div class="doc-list" style="margin-bottom:0;">${res.taxesFiles.concat(res.bancoFiles).map(f => `<a class="doc-link" href="${f.url}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div></div>`;
+    <div class="card"><h3 style="margin-top:0;">${t('taxesBankDocs')}</h3><div class="doc-list" style="margin-bottom:0;">${res.taxesFiles.concat(res.bancoFiles).map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div></div>`;
 
-  if (window._trSearch) updateTreasuryMovsTable_();
   if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
@@ -451,8 +455,11 @@ function renderQuotasTab_(res, subTabsHtml) {
     totalCobrat += rowSum;
     let paidCount = 0;
     qCheckIndices.forEach(idx => {
-      const m = q.months[idx];
-      if (m && m.val !== '') paidCount++;
+      const hasAny = [0, 1, 2].some(off => {
+        const m = q.months[idx + off];
+        return m && m.val !== '';
+      });
+      if (hasAny) paidCount++;
       else quotesPendents++;
     });
     if (paidCount === 4) pisosOk++;
@@ -845,7 +852,8 @@ async function submitDerrama_(idDerrama) {
     closeModal();
     invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
-    loadTreasury();
+    const curQuotaYr = (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_();
+    loadTreasury(curQuotaYr);
   } catch (err) {
     setModalBusy(false);
     showModalError(tErr(err.message));
@@ -860,7 +868,8 @@ function deleteDerramaConfirm_(idDerrama) {
       if (window._trDerramaId === idDerrama) window._trDerramaId = null;
       invalidateCaches_(['dashboard']);
       showToast(t('savedOk'), 'ok');
-      loadTreasury();
+      const curQuotaYr = (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_();
+      loadTreasury(curQuotaYr);
     } catch (err) { onGasError(err); }
   });
 }
@@ -875,7 +884,8 @@ async function quickMarkDerramaPaid_(idDerrama, pis, importAssignat) {
     });
     invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
-    loadTreasury();
+    const curQuotaYr = (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_();
+    loadTreasury(curQuotaYr);
   } catch (err) { onGasError(err); }
 }
 
@@ -930,7 +940,8 @@ async function submitDerramaPayment_(idDerrama, pis) {
     closeModal();
     invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
-    loadTreasury();
+    const curQuotaYr = (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_();
+    loadTreasury(curQuotaYr);
   } catch (err) {
     setModalBusy(false);
     showModalError(tErr(err.message));
@@ -987,7 +998,8 @@ async function submitBatchDerrama_(idDerrama) {
     closeModal();
     invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
-    loadTreasury();
+    const curQuotaYr = (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_();
+    loadTreasury(curQuotaYr);
   } catch (err) {
     setModalBusy(false);
     showModalError(tErr(err.message));

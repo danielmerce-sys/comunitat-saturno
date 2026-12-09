@@ -119,9 +119,6 @@ function requestPinCode(email, lang) {
   }
 
   const code = String(Math.floor(100000 + Math.random() * 900000));
-  cache.put('otp_' + owner.matchedEmail, hashText_(code), OTP_TTL_SECONDS);
-  cache.put(coolKey, '1', OTP_COOLDOWN_SECONDS);
-
   const isEs = lang === 'es';
   const subject = isEs
     ? 'Comunitat Saturno — Código de acceso'
@@ -131,6 +128,8 @@ function requestPinCode(email, lang) {
     : `Hola ${owner.nom},\n\nEl teu codi temporal d'accés al portal de Comunitat Saturno és: ${code}\nCaduca en 15 minuts.\n\nUn cop dins, pots fixar el teu PIN personal a "El meu pis".`;
 
   MailApp.sendEmail(owner.matchedEmail, subject, body);
+  cache.put('otp_' + owner.matchedEmail, hashText_(code), OTP_TTL_SECONDS);
+  cache.put(coolKey, '1', OTP_COOLDOWN_SECONDS);
   return { ok: true };
 }
 
@@ -212,8 +211,11 @@ function setUserLanguage(token, lang) {
   const cleanLang = lang === 'es' ? 'es' : 'ca';
   withScriptLock_(() => {
     const table = getOwnerTable_();
-    if (table.colMap['Idioma'] !== undefined) {
-      table.sheet.getRange(session.rowNumber, table.colMap['Idioma'] + 1).setValue(cleanLang);
+    const pisNorm = session.pis ? formatPisCell_(session.pis).toLowerCase() : '';
+    const matched = pisNorm ? table.rows.find(r => r.pis && r.pis.toLowerCase() === pisNorm) : null;
+    const row = matched ? matched.rowNumber : session.rowNumber;
+    if (table.colMap['Idioma'] !== undefined && row) {
+      table.sheet.getRange(row, table.colMap['Idioma'] + 1).setValue(cleanLang);
     }
   });
   session.idioma = cleanLang;

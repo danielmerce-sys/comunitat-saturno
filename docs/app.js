@@ -337,7 +337,7 @@ function openConfirmModal(message, onConfirm, isDanger = true) {
       try {
         await onConfirm();
       } finally {
-        closeModal();
+        if (document.getElementById('m-confirm-yes')) closeModal();
       }
     });
   }

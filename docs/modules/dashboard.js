@@ -149,7 +149,7 @@ function renderDashboard_(res) {
               if (!myQuota) return '';
               const curQ = Math.floor(new Date().getMonth() / 3);
               const qIdxs = [0, 3, 6, 9].slice(0, curQ + 1);
-              const unpaid = qIdxs.filter(i => !myQuota.months[i] || myQuota.months[i].val === '').length;
+              const unpaid = qIdxs.filter(i => ![0, 1, 2].some(off => myQuota.months[i + off] && myQuota.months[i + off].val !== '')).length;
               return unpaid === 0
                 ? `<span class="badge badge-ok">${icon('check-circle')} ${escapeHtml(t('flatUpToDate'))} (20${escapeHtml(cq.year || getCurrentYearSuffix_())})</span>`
                 : `<span class="badge badge-warn">${icon('alert-circle')} ${unpaid} ${escapeHtml(t('flatPendingQuotas'))}</span>`;
@@ -194,8 +194,8 @@ function renderDashboard_(res) {
               </ul>
             </div>` : ''}` : ''}
         <div class="doc-list" style="margin-bottom:0;">
-          ${lastConv ? `<a class="doc-link" href="${lastConv.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastConv'))}</span><br><strong>${escapeHtml(lastConv.name)}</strong></span>${icon('external-link')}</a>` : ''}
-          ${lastActa ? `<a class="doc-link" href="${lastActa.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastActa'))}</span><br><strong>${escapeHtml(lastActa.name)}</strong></span>${icon('external-link')}</a>` : ''}
+          ${lastConv ? `<a class="doc-link" href="${escapeHtml(safeUrl_(lastConv.url))}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastConv'))}</span><br><strong>${escapeHtml(lastConv.name)}</strong></span>${icon('external-link')}</a>` : ''}
+          ${lastActa ? `<a class="doc-link" href="${escapeHtml(safeUrl_(lastActa.url))}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('lastActa'))}</span><br><strong>${escapeHtml(lastActa.name)}</strong></span>${icon('external-link')}</a>` : ''}
         </div>
       </div>
 
@@ -221,9 +221,9 @@ function renderDashboard_(res) {
       <div class="doc-list">
         ${(() => {
           const reg = res.reglament || (mt.altresDocs || []).find(f => /reglamen/i.test(f.name));
-          return reg ? `<a class="doc-link" href="${reg.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('internalRulesLabel'))}</span><br><strong>${escapeHtml(reg.name)}</strong></span>${icon('external-link')}</a>` : '';
+          return reg ? `<a class="doc-link" href="${escapeHtml(safeUrl_(reg.url))}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('internalRulesLabel'))}</span><br><strong>${escapeHtml(reg.name)}</strong></span>${icon('external-link')}</a>` : '';
         })()}
-        ${res.comunicats.map(c => `<a class="doc-link" href="${c.url}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('recentNotices'))} (${escapeHtml(formatShortDate_(c.updated))})</span><br><strong>${escapeHtml(c.name)}</strong></span>${icon('external-link')}</a>`).join('')}
+        ${res.comunicats.map(c => `<a class="doc-link" href="${escapeHtml(safeUrl_(c.url))}" target="_blank" rel="noopener"><span><span class="doc-link-meta">${escapeHtml(t('recentNotices'))} (${escapeHtml(formatShortDate_(c.updated))})</span><br><strong>${escapeHtml(c.name)}</strong></span>${icon('external-link')}</a>`).join('')}
       </div>
       <p class="badge badge-ok" style="margin:0;display:inline-flex;align-items:center;gap:6px;">${icon('sparkles')} ${t('cleaningNote')}</p>
     </div>

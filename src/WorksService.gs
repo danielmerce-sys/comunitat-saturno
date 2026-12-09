@@ -101,22 +101,25 @@ function syncPointsDoneForWork_(workId) {
   if (!workId) return 0;
   const pSheet = getSheetByTrimmedName(CONFIG.SHEETS.PUNTS_REUNIO);
   if (!pSheet || pSheet.getLastRow() < 2) return 0;
-  const vals = pSheet.getRange(2, 1, pSheet.getLastRow() - 1, 15).getValues();
+  const numRows = pSheet.getLastRow() - 1;
+  const vals = pSheet.getRange(2, 1, numRows, 15).getValues();
   const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
   let synced = 0;
-  vals.forEach((r, i) => {
+  vals.forEach(r => {
     const rawIds = String(r[13] || '').split(',').map(s => s.trim()).filter(Boolean);
     if (!rawIds.includes(String(workId))) return;
     const decisio = String(r[6] || '');
     const req = String(r[8] || 'Sí') !== 'No';
     const estat = String(r[9] || '');
     if (decisio === 'Aprovat' && req && estat !== 'Fet') {
-      const row = i + 2;
-      pSheet.getRange(row, 10).setValue('Fet');
-      pSheet.getRange(row, 13).setValue(today);
+      r[9] = 'Fet';
+      r[12] = today;
       synced++;
     }
   });
+  if (synced > 0) {
+    pSheet.getRange(2, 1, numRows, 15).setValues(vals);
+  }
   return synced;
 }
 
