@@ -702,8 +702,22 @@ function renderSidebar() {
   if (s && s.isBoard) items.push({ id: 'admin', icon: icon('admin'), label: t('navAdmin') });
   document.getElementById('sidebar-nav').innerHTML = items.map(it => {
     const active = window.STATE.activeNav === it.id;
-    return `<button type="button" class="nav-btn ${active ? 'active' : ''}" ${active ? 'aria-current="page"' : ''} onclick="navigate('${it.id}')">${it.icon} ${escapeHtml(it.label)}</button>`;
+    return `<button type="button" class="nav-btn ${active ? 'active' : ''}" data-nav="${it.id}" ${active ? 'aria-current="page"' : ''} onclick="navigate('${it.id}')">${it.icon} ${escapeHtml(it.label)}</button>`;
   }).join('');
+}
+
+function updateSidebarActive_(id) {
+  const nav = document.getElementById('sidebar-nav');
+  if (!nav || !nav.children.length) {
+    renderSidebar();
+    return;
+  }
+  nav.querySelectorAll('.nav-btn[data-nav]').forEach(btn => {
+    const active = btn.getAttribute('data-nav') === id;
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
 }
 
 function navigate(id, force, fromHash) {
@@ -711,7 +725,7 @@ function navigate(id, force, fromHash) {
   if (!fromHash && window.location.hash !== '#' + id) {
     try { history.pushState(null, '', '#' + id); } catch (e) { window.location.hash = id; }
   }
-  renderSidebar();
+  updateSidebarActive_(id);
   window.scrollTo({ top: 0, behavior: 'smooth' });
   const main = document.getElementById('main-content');
   if (!force && window.STATE.cache[id]) {

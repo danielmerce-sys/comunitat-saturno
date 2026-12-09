@@ -408,19 +408,14 @@ function updateMyProfile(token, payload) {
     const matched = pisNorm ? table.rows.find(r => r.pis && r.pis.toLowerCase() === pisNorm) : null;
     const row = matched ? matched.rowNumber : session.rowNumber;
 
-    if (table.colMap['Nom'] !== undefined && payload.nom !== undefined) {
-      table.sheet.getRange(row, table.colMap['Nom'] + 1).setValue(String(payload.nom).trim());
+    const updates = {};
+    if (payload.nom !== undefined) updates['Nom'] = String(payload.nom).trim();
+    if (payload.cognoms !== undefined) updates['Cognoms'] = String(payload.cognoms).trim();
+    if (payload.telefon !== undefined) updates['Telèfon'] = String(payload.telefon).trim();
+    if (payload.newPin !== undefined && String(payload.newPin).trim() !== '') {
+      updates['PIN_Hash'] = createSaltedPinHash_(String(payload.newPin).trim());
     }
-    if (table.colMap['Cognoms'] !== undefined && payload.cognoms !== undefined) {
-      table.sheet.getRange(row, table.colMap['Cognoms'] + 1).setValue(String(payload.cognoms).trim());
-    }
-    if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
-      table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
-    }
-    if (table.colMap['PIN_Hash'] !== undefined && payload.newPin !== undefined && String(payload.newPin).trim() !== '') {
-      const pin = String(payload.newPin).trim();
-      table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(createSaltedPinHash_(pin));
-    }
+    updateOwnerRowFields_(table, row, updates);
 
     return { ok: true };
   });

@@ -500,3 +500,30 @@ test('all t() keys used in frontend JS exist in docs/i18n.js', () => {
   }
   assert.deepEqual(missing, []);
 });
+
+test('saveAdminOwner updates multiple owner fields in a single row write', () => {
+  const mockSs = createMockSpreadsheet({
+    Propietaris: [
+      ['Pis', 'Nom', 'Cognoms', 'Correu', 'Telèfon', 'Rol', 'PIN_Hash', 'Idioma', 'Actiu'],
+      ['1-1', 'Anna', 'Puig', 'anna@test.com', '600111222', 'Veí', '', 'ca', 'Sí']
+    ]
+  });
+  gas.SpreadsheetApp = { getActiveSpreadsheet: () => mockSs, flush: () => {} };
+  gas.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+  const cache = gas.CacheService.getScriptCache();
+  cache.put('sess_tok_adm', JSON.stringify({ pis: '2-1', rol: 'President', isBoard: true }));
+
+  gas.saveAdminOwner('tok_adm', {
+    pis: '1-1',
+    rol: 'Secretari',
+    actiu: 'No',
+    correu: 'anna2@test.com',
+    telefon: '600999888'
+  });
+
+  const row = mockSs.getSheetByName('Propietaris')._data[1];
+  assert.equal(row[3], 'anna2@test.com');
+  assert.equal(row[4], '600999888');
+  assert.equal(row[5], 'Secretari');
+  assert.equal(row[8], 'No');
+});

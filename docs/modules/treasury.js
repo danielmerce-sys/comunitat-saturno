@@ -10,18 +10,56 @@ async function loadTreasury(yr) {
   } catch (err) { onGasError(err); }
 }
 
+const _dateDMYCache = new Map();
+
 function parseDateDMY_(str) {
   const s = String(str || '').trim();
-  if (!s || (typeof isBogusEpochDate_ === 'function' && isBogusEpochDate_(s))) return null;
-  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-  if (dmy) return { y: dmy[3], m: Number(dmy[2]), d: Number(dmy[1]) };
-  const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
-  if (iso) return { y: iso[1], m: Number(iso[2]), d: Number(iso[3]) };
-  const dt = new Date(s.replace(/\s*\([^)]*\)\s*$/, ''));
-  if (!isNaN(dt.getTime())) {
-    return { y: String(dt.getFullYear()), m: dt.getMonth() + 1, d: dt.getDate() };
+  if (!s) return null;
+  if (_dateDMYCache.has(s)) return _dateDMYCache.get(s);
+  let res = null;
+  if (!(typeof isBogusEpochDate_ === 'function' && isBogusEpochDate_(s))) {
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) {
+      res = { y: dmy[3], m: Number(dmy[2]), d: Number(dmy[1]) };
+    } else {
+      const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+      if (iso) {
+        res = { y: iso[1], m: Number(iso[2]), d: Number(iso[3]) };
+      } else {
+        const dt = new Date(s.replace(/\s*\([^)]*\)\s*$/, ''));
+        if (!isNaN(dt.getTime())) {
+          res = { y: String(dt.getFullYear()), m: dt.getMonth() + 1, d: dt.getDate() };
+        }
+      }
+    }
   }
-  return null;
+  if (_dateDMYCache.size > 2000) _dateDMYCache.clear();
+  _dateDMYCache.set(s, res);
+  return res;
+}
+
+function getFilteredTreasuryMovs_(allMovs) {
+  const selYear = window._trYear || 'ALL';
+  const catFilter = window._trCatFilter || null;
+  const monthFilter = window._trMonth || null;
+  const q = String(window._trSearch || '').trim().toLowerCase();
+  const filter = window._trFilter || 'ALL';
+  return (allMovs || []).filter(m => {
+    if (selYear !== 'ALL' || monthFilter) {
+      const p = parseDateDMY_(m.data);
+      if (selYear !== 'ALL' && (!p || p.y !== selYear)) return false;
+      if (monthFilter && (!p || p.m !== monthFilter)) return false;
+    }
+    if (catFilter && (m.categoria || 'Altres') !== catFilter) return false;
+    if (filter === 'PEND' && !String(m.estat || '').toLowerCase().includes('pendent')) return false;
+    if (filter === 'IN' && m.import < 0) return false;
+    if (filter === 'OUT' && m.import >= 0) return false;
+    if (q) {
+      const hay = `${m.concepte || ''} ${m.referencia || ''} ${m.categoria || ''} ${Number(m.import || 0).toFixed(2)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 }
 
 function formatDateShort_(str) {
@@ -36,9 +74,15 @@ function renderTreasury_(res) {
 
   const allMovs = res.movements || [];
   const yearsSet = new Set();
+  const byYear = {};
   allMovs.forEach(m => {
     const p = parseDateDMY_(m.data);
+    const y = (p && p.y) ? p.y : '—';
     if (p && p.y) yearsSet.add(p.y);
+    if (!byYear[y]) byYear[y] = { in: 0, out: 0 };
+    const val = Number(m.import) || 0;
+    if (val >= 0) byYear[y].in += val;
+    else byYear[y].out += Math.abs(val);
   });
   const years = Array.from(yearsSet).sort((a, b) => b.localeCompare(a));
   if (!window._trYear || (window._trYear !== 'ALL' && !years.includes(window._trYear))) {
@@ -78,26 +122,8 @@ function renderTreasury_(res) {
   const maxBar = Math.max(1, ...months.map(x => Math.max(x.in, x.out)));
   const monthNames = t('monthsShort');
 
-  // Tendència anual
-  const byYear = {};
-  allMovs.forEach(m => {
-    const p = parseDateDMY_(m.data);
-    const y = (p && p.y) ? p.y : '—';
-    if (!byYear[y]) byYear[y] = { in: 0, out: 0 };
-    const val = Number(m.import) || 0;
-    if (val >= 0) byYear[y].in += val;
-    else byYear[y].out += Math.abs(val);
-  });
-
   // Filtre de taula (inclou filtre per categoria clicable)
   const catFilter = window._trCatFilter || null;
-  const filteredMovs = yearMovs.filter(m => {
-    if (catFilter && (m.categoria || 'Altres') !== catFilter) return false;
-    if (window._trFilter === 'PEND') return String(m.estat || '').toLowerCase().includes('pendent');
-    if (window._trFilter === 'IN') return m.import >= 0;
-    if (window._trFilter === 'OUT') return m.import < 0;
-    return true;
-  });
 
   if (!window._trTab) window._trTab = 'MOVS';
   if (!window._trLimit) window._trLimit = 80;
@@ -118,18 +144,7 @@ function renderTreasury_(res) {
   }
 
   const monthFilter = window._trMonth || null; // 1..12
-  const searchQ = String(window._trSearch || '').trim().toLowerCase();
-  const movsAfterFilters = filteredMovs.filter(m => {
-    if (monthFilter) {
-      const p = parseDateDMY_(m.data);
-      if (!p || p.m !== monthFilter) return false;
-    }
-    if (searchQ) {
-      const hay = `${m.concepte || ''} ${m.referencia || ''} ${m.categoria || ''} ${Number(m.import || 0).toFixed(2)}`.toLowerCase();
-      if (!hay.includes(searchQ)) return false;
-    }
-    return true;
-  });
+  const movsAfterFilters = getFilteredTreasuryMovs_(allMovs);
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navTreasury'))}
@@ -360,27 +375,7 @@ function updateTreasuryMovsTable_() {
   const res = window.STATE.cache.treasury;
   if (!res) return;
   const cats = window._treasuryCats || [];
-  const allMovs = res.movements || [];
-  const selYear = window._trYear || 'ALL';
-  const catFilter = window._trCatFilter || null;
-  const monthFilter = window._trMonth || null;
-  const q = String(window._trSearch || '').trim().toLowerCase();
-  const filtered = allMovs.filter(m => {
-    if (selYear !== 'ALL' || monthFilter) {
-      const p = parseDateDMY_(m.data);
-      if (selYear !== 'ALL' && (!p || p.y !== selYear)) return false;
-      if (monthFilter && (!p || p.m !== monthFilter)) return false;
-    }
-    if (catFilter && (m.categoria || 'Altres') !== catFilter) return false;
-    if (window._trFilter === 'PEND' && !String(m.estat || '').toLowerCase().includes('pendent')) return false;
-    if (window._trFilter === 'IN' && m.import < 0) return false;
-    if (window._trFilter === 'OUT' && m.import >= 0) return false;
-    if (q) {
-      const hay = `${m.concepte || ''} ${m.referencia || ''} ${m.categoria || ''} ${Number(m.import || 0).toFixed(2)}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const filtered = getFilteredTreasuryMovs_(res.movements || []);
   const wrap = document.getElementById('tr-movs-wrap');
   const cnt = document.getElementById('tr-movs-count');
   if (cnt) cnt.textContent = String(filtered.length);

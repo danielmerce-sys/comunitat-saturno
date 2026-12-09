@@ -4,9 +4,18 @@
 
 // ---------- MÒDUL 5: OBRES I ITE ----------
 
+function getWorksRaw_(ctx) {
+  if (ctx && ctx.worksRaw !== undefined) return ctx.worksRaw;
+  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
+  const vals = (sheet && sheet.getLastRow() >= 2)
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues()
+    : [];
+  if (ctx) ctx.worksRaw = vals;
+  return vals;
+}
+
 function getWorksData(token, ctx) {
   const session = getSession_(token);
-  const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
 
   // Creuar punts d'acta vinculats a cada obra
   const pointsByWorkId = {};
@@ -45,31 +54,28 @@ function getWorksData(token, ctx) {
     }
   });
 
-  let works = [];
-  if (sheet && sheet.getLastRow() >= 2) {
-    const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
-    works = vals
-      .filter(r => r[2])
-      .map((r, i) => {
-        const id = String(r[0]);
-        return {
-          rowNumber: i + 2,
-          id,
-          any: String(r[1]),
-          titol: String(r[2]),
-          descripcio: String(r[3]),
-          proveidor: String(r[4]),
-          pressupost: Number(r[5]) || 0,
-          importFinal: Number(r[6]) || 0,
-          estat: String(r[7] || 'Pressupost'),
-          enllac: String(r[8] || ''),
-          data: formatSheetDate_(r[9]),
-          linkedPoints: pointsByWorkId[id] || [],
-          linkedBankTotal: bankTotalByWorkId[id] || 0
-        };
-      })
-      .reverse();
-  }
+  const rawWorks = getWorksRaw_(ctx);
+  const works = rawWorks
+    .filter(r => r[2])
+    .map((r, i) => {
+      const id = String(r[0]);
+      return {
+        rowNumber: i + 2,
+        id,
+        any: String(r[1]),
+        titol: String(r[2]),
+        descripcio: String(r[3]),
+        proveidor: String(r[4]),
+        pressupost: Number(r[5]) || 0,
+        importFinal: Number(r[6]) || 0,
+        estat: String(r[7] || 'Pressupost'),
+        enllac: String(r[8] || ''),
+        data: formatSheetDate_(r[9]),
+        linkedPoints: pointsByWorkId[id] || [],
+        linkedBankTotal: bankTotalByWorkId[id] || 0
+      };
+    })
+    .reverse();
 
   const latestActa = reunions.find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada' || r.estat === 'Acta_Esborrany') || reunions[0] || null;
   const currentActa = latestActa ? {

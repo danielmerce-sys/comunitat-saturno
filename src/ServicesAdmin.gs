@@ -28,9 +28,10 @@ function detectProviderLayout_(allVals) {
   return { startIdx, serveiCol, nomCol, telCol, notesCol };
 }
 
-function migrateProvidersToServicesConfig_() {
+function migrateProvidersToServicesConfig_(scriptProps) {
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('SERVEIS_MIGRATED_V1') === '1') return;
+  const migratedFlag = scriptProps ? scriptProps['SERVEIS_MIGRATED_V1'] : props.getProperty('SERVEIS_MIGRATED_V1');
+  if (migratedFlag === '1') return;
 
   const ss = getMasterSpreadsheet();
   const servSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.SERVEIS_CONFIG, [
@@ -85,7 +86,8 @@ function migrateProvidersToServicesConfig_() {
 
 function getServicesData(token) {
   const session = getSession_(token);
-  migrateProvidersToServicesConfig_();
+  const allProps = PropertiesService.getScriptProperties().getProperties();
+  migrateProvidersToServicesConfig_(allProps);
 
   const servSheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
   let configItems = [];
@@ -105,14 +107,14 @@ function getServicesData(token) {
   const assegurancaFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.ASSEGURANCA, 1);
   let order = [];
   try {
-    const rawOrder = PropertiesService.getScriptProperties().getProperty('SERVEIS_ORDER');
+    const rawOrder = allProps['SERVEIS_ORDER'];
     if (rawOrder) order = JSON.parse(rawOrder);
   } catch (e) {}
 
   let dashboardSections = null;
   try {
-    const rawDash = PropertiesService.getScriptProperties().getProperty('SERVEIS_DASHBOARD');
-    if (rawDash !== null && rawDash !== '') dashboardSections = JSON.parse(rawDash);
+    const rawDash = allProps['SERVEIS_DASHBOARD'];
+    if (rawDash !== undefined && rawDash !== null && rawDash !== '') dashboardSections = JSON.parse(rawDash);
   } catch (e) {}
   if (!Array.isArray(dashboardSections)) {
     dashboardSections = ['Assegurança', 'Neteja'];
@@ -296,21 +298,13 @@ function saveAdminOwner(token, payload) {
     }
     if (!row) throw new Error('Propietari no trobat.');
 
-    if (table.colMap['Rol'] !== undefined && payload.rol !== undefined) {
-      table.sheet.getRange(row, table.colMap['Rol'] + 1).setValue(payload.rol);
-    }
-    if (table.colMap['Actiu'] !== undefined && payload.actiu !== undefined) {
-      table.sheet.getRange(row, table.colMap['Actiu'] + 1).setValue(payload.actiu);
-    }
-    if (table.colMap['Correu'] !== undefined && payload.correu !== undefined) {
-      table.sheet.getRange(row, table.colMap['Correu'] + 1).setValue(String(payload.correu).trim());
-    }
-    if (table.colMap['Telèfon'] !== undefined && payload.telefon !== undefined) {
-      table.sheet.getRange(row, table.colMap['Telèfon'] + 1).setValue(String(payload.telefon).trim());
-    }
-    if (table.colMap['PIN_Hash'] !== undefined && payload.resetPin) {
-      table.sheet.getRange(row, table.colMap['PIN_Hash'] + 1).setValue(createSaltedPinHash_(String(payload.resetPin).trim()));
-    }
+    const updates = {};
+    if (payload.rol !== undefined) updates['Rol'] = payload.rol;
+    if (payload.actiu !== undefined) updates['Actiu'] = payload.actiu;
+    if (payload.correu !== undefined) updates['Correu'] = String(payload.correu).trim();
+    if (payload.telefon !== undefined) updates['Telèfon'] = String(payload.telefon).trim();
+    if (payload.resetPin) updates['PIN_Hash'] = createSaltedPinHash_(String(payload.resetPin).trim());
+    updateOwnerRowFields_(table, row, updates);
     if (payload.resident !== undefined) {
       const ownerRow = table.rows.find(r => r.rowNumber === row);
       const pis = (ownerRow && ownerRow.pis) || payload.pis;

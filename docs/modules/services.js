@@ -479,29 +479,22 @@ function deleteServiceField(rowNumber, origSeccio, origClau) {
   });
 }
 
-function modalEditProvider(idx) {
-  const provs = (window.STATE.cache.services && window.STATE.cache.services.proveidors) || [];
-  const p = (idx !== null && idx !== undefined) ? provs[idx] : null;
-  const title = p ? t('editProvider') : t('newProvider');
-  openModal(title, `
-    <form onsubmit="event.preventDefault(); submitProviderEdit(${p && p.rowNumber ? p.rowNumber : 'null'});">
-      <label for="m-prv-servei">${t('colService')}</label><input id="m-prv-servei" value="${escapeHtml(p ? p.servei : '')}" required>
-      <label for="m-prv-nom">${t('colCompany')}</label><input id="m-prv-nom" value="${escapeHtml(p ? p.nom : '')}" required>
-      <label for="m-prv-tel">${t('phone')}</label><input id="m-prv-tel" type="tel" value="${escapeHtml(p ? p.telefon : '')}">
-      <label for="m-prv-notes">${t('colNotes')}</label><input id="m-prv-notes" value="${escapeHtml(p ? p.notes : '')}">
-      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
-        ${p && p.rowNumber ? `<button type="button" class="btn btn-sm btn-tonal-danger" onclick="deleteProviderRow(${p.rowNumber})">${t('deleteBtn')}</button>` : '<span></span>'}
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
-          <button type="submit" class="btn btn-primary">${t('save')}</button>
-        </div>
+function modalEditProvider() {
+  openModal(t('newProvider'), `
+    <form onsubmit="event.preventDefault(); submitProviderEdit();">
+      <label for="m-prv-servei">${t('colService')}</label><input id="m-prv-servei" required>
+      <label for="m-prv-nom">${t('colCompany')}</label><input id="m-prv-nom" required>
+      <label for="m-prv-tel">${t('phone')}</label><input id="m-prv-tel" type="tel">
+      <label for="m-prv-notes">${t('colNotes')}</label><input id="m-prv-notes">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
       </div>
     </form>`);
 }
 
-async function submitProviderEdit(rowNumber) {
+async function submitProviderEdit() {
   const data = {
-    rowNumber: rowNumber,
     servei: document.getElementById('m-prv-servei').value.trim(),
     nom: document.getElementById('m-prv-nom').value.trim(),
     telefon: document.getElementById('m-prv-tel').value.trim(),
@@ -518,16 +511,5 @@ async function submitProviderEdit(rowNumber) {
     setModalBusy(false);
     showModalError(tErr(err.message));
   }
-}
-
-function deleteProviderRow(rowNumber) {
-  openConfirmModal(t('confirmDelete'), async () => {
-    try {
-      await callApi('saveProviderRow', window.STATE.token, { rowNumber, deleteRow: true });
-      invalidateCaches_(['dashboard']);
-      showToast(t('savedOk'), 'ok');
-      navigate('services', true);
-    } catch (err) { onGasError(err); }
-  });
 }
 

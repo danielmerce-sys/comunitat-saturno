@@ -77,9 +77,27 @@ function getOwnerTable_(ctx) {
     }))
     .filter(row => row.pis || row.correu || row.nom);
 
-  const res = { sheet, colMap, rows };
+  const res = { sheet, colMap, rows, lastCol };
   if (ctx) ctx.ownerTable = res;
   return res;
+}
+
+function updateOwnerRowFields_(table, rowNumber, fieldsByColName) {
+  if (!table || !table.sheet || !rowNumber) return;
+  const colIndices = Object.keys(fieldsByColName)
+    .map(k => ({ key: k, idx: table.colMap[k], val: fieldsByColName[k] }))
+    .filter(x => x.idx !== undefined && x.val !== undefined);
+  if (colIndices.length === 0) return;
+
+  if (colIndices.length === 1) {
+    table.sheet.getRange(rowNumber, colIndices[0].idx + 1).setValue(colIndices[0].val);
+    return;
+  }
+
+  const width = Math.max(table.lastCol || 1, ...colIndices.map(x => x.idx + 1));
+  const rowVals = table.sheet.getRange(rowNumber, 1, 1, width).getValues()[0];
+  colIndices.forEach(x => { rowVals[x.idx] = x.val; });
+  table.sheet.getRange(rowNumber, 1, 1, width).setValues([rowVals]);
 }
 
 function isBoardRole_(rol) {

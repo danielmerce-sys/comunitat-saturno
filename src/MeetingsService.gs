@@ -135,9 +135,13 @@ function getStructuredReunions_(ctx) {
     });
 
   let customOrder = [];
+  let rawOrder = null;
   try {
-    const raw = PropertiesService.getScriptProperties().getProperty('REUNIONS_ORDER');
-    if (raw) customOrder = JSON.parse(raw);
+    rawOrder = (ctx && ctx.reunionsOrderRaw !== undefined)
+      ? ctx.reunionsOrderRaw
+      : PropertiesService.getScriptProperties().getProperty('REUNIONS_ORDER');
+    if (ctx) ctx.reunionsOrderRaw = rawOrder;
+    if (rawOrder) customOrder = JSON.parse(rawOrder);
   } catch (e) {}
 
   let finalResult = list;
@@ -180,14 +184,10 @@ function getMeetingsData(token, ctx) {
   const globalCompliance = computeGlobalCompliance_(reunions);
   const documents = getEntityDocumentsList_(ctx);
 
-  let works = [];
-  const wSheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
-  if (wSheet && wSheet.getLastRow() >= 2) {
-    works = wSheet.getRange(2, 1, wSheet.getLastRow() - 1, 4).getValues()
-      .filter(r => r[0] && r[2])
-      .map(r => ({ id: String(r[0]), any: String(r[1]), titol: String(r[2]) }))
-      .reverse();
-  }
+  const works = getWorksRaw_(ctx)
+    .filter(r => r[0] && r[2])
+    .map(r => ({ id: String(r[0]), any: String(r[1]), titol: String(r[2]) }))
+    .reverse();
 
   const recentMovements = getBankMovementsRaw_(ctx)
     .filter(r => r[0])
@@ -202,7 +202,11 @@ function getMeetingsData(token, ctx) {
 
   const reglamentFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.REGLAMENT, 0).filter(f => !f.isFolder);
 
-  const hasCustomOrder = Boolean(PropertiesService.getScriptProperties().getProperty('REUNIONS_ORDER'));
+  const hasCustomOrder = Boolean(
+    (ctx && ctx.reunionsOrderRaw !== undefined)
+      ? ctx.reunionsOrderRaw
+      : PropertiesService.getScriptProperties().getProperty('REUNIONS_ORDER')
+  );
   const sortDescByName = (a, b) => String(b.name || '').localeCompare(String(a.name || ''));
 
   return {
