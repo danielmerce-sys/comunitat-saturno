@@ -36,7 +36,17 @@ function loadGasContext() {
         if (fmt === 'yyyy-MM-dd') return `${yyyy}-${mm}-${dd}`;
         return `${dd}/${mm}/${yyyy}`;
       }
-    }
+    },
+    CacheService: (() => {
+      const store = new Map();
+      const scriptCache = {
+        get: (k) => (store.has(k) ? store.get(k) : null),
+        put: (k, v) => { store.set(k, String(v)); },
+        remove: (k) => { store.delete(k); },
+        removeAll: (keys) => { (keys || []).forEach(k => store.delete(k)); }
+      };
+      return { getScriptCache: () => scriptCache };
+    })()
   };
   vm.createContext(ctx);
   const gasFiles = [
@@ -197,4 +207,41 @@ test('removeWorkIdFromCsv_ removes target work ID cleanly', () => {
   assert.equal(gas.removeWorkIdFromCsv_('OBR-1, OBR-2, OBR-3', 'OBR-2'), 'OBR-1, OBR-3');
   assert.equal(gas.removeWorkIdFromCsv_('OBR-1', 'OBR-1'), '');
   assert.equal(gas.removeWorkIdFromCsv_('OBR-1, OBR-2', 'OBR-9'), 'OBR-1, OBR-2');
+});
+
+test('getSession_ and requireBoard_ enforce authentication and board-only roles', () => {
+  assert.throws(() => gas.getSession_(''), /UNAUTHORIZED/);
+  assert.throws(() => gas.getSession_('nonexistent-token'), /SESSION_EXPIRED/);
+
+  const cache = gas.CacheService.getScriptCache();
+  cache.put('sess_tok_vei', JSON.stringify({ pis: '1-1', rol: 'Veí', isBoard: false }));
+  cache.put('sess_tok_pres', JSON.stringify({ pis: '2-1', rol: 'President', isBoard: true }));
+
+  assert.equal(gas.getSession_('tok_vei').pis, '1-1');
+  assert.throws(() => gas.requireBoard_('tok_vei'), /FORBIDDEN_BOARD_ONLY/);
+  assert.equal(gas.requireBoard_('tok_pres').isBoard, true);
+
+  assert.equal(gas.isBoardRole_('President'), true);
+  assert.equal(gas.isBoardRole_('Secretari'), true);
+  assert.equal(gas.isBoardRole_('Veí'), false);
+});
+
+test('i18n.js maintains 100% key parity between Catalan and Spanish', () => {
+  const i18nCode = fs.readFileSync(path.join(__dirname, '..', 'docs', 'i18n.js'), 'utf8');
+  const I18N = new Function(i18nCode + '; return I18N;')();
+  const caKeys = Object.keys(I18N.ca).sort();
+  const esKeys = Object.keys(I18N.es).sort();
+  assert.deepEqual(caKeys, esKeys);
+});
+
+test('safeUrl_ blocks javascript: and data: URIs while allowing http(s)', () => {
+  const appCode = fs.readFileSync(path.join(__dirname, '..', 'docs', 'app.js'), 'utf8');
+  const match = appCode.match(/function safeUrl_\(url\) \{[\s\S]*?\n\}/);
+  assert.ok(match, 'safeUrl_ must exist in docs/app.js');
+  const safeUrl = new Function(match[0] + '; return safeUrl_;')();
+  assert.equal(safeUrl('https://drive.google.com/file/d/123/view'), 'https://drive.google.com/file/d/123/view');
+  assert.equal(safeUrl('http://example.com'), 'http://example.com');
+  assert.equal(safeUrl('javascript:alert(1)'), '#');
+  assert.equal(safeUrl('data:text/html,<script>alert(1)</script>'), '#');
+  assert.equal(safeUrl(''), '#');
 });

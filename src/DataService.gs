@@ -217,9 +217,9 @@ function getDashboardData(token, ctx) {
 function getResidentsTable_(ctx) {
   if (ctx && ctx.residentsTable) return ctx.residentsTable;
   const ss = getMasterSpreadsheet();
-  let sheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS);
+  let sheet = getSheetByTrimmedName(CONFIG.SHEETS.RESIDENTS) || getSheetByTrimmedName('Residents');
   if (!sheet) {
-    sheet = ss.insertSheet(CONFIG.SHEETS.RESIDENTS);
+    sheet = ss.insertSheet('Residents');
     sheet.getRange(1, 1).setValue('Residents / Llogaters').setFontWeight('bold');
     sheet.getRange(2, 1, 1, 7).setValues([['ID', 'Pis', 'Nom', 'Cognoms', 'Correu', 'Telèfon', 'Notes']]).setFontWeight('bold');
   }

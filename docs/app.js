@@ -3613,18 +3613,7 @@ function renderServices_(res) {
     return escapeHtml(c.valor);
   };
   const savedOrder = Array.isArray(res.order) ? res.order : [];
-
-  const isNetOrAsseg = (s) => /^(neteja|limpieza|asseguran[cç]a|seguro)\b/i.test(String(s || '').trim());
   const allItems = (res.configItems || []).slice();
-  const existingSecLowers = new Set(allItems.map(c => String(c.seccio || '').trim().toLowerCase()).filter(Boolean));
-  (res.proveidors || []).forEach((p, idx) => {
-    const secName = String(p.servei || p.nom || '').trim();
-    if (!secName || isNetOrAsseg(secName) || existingSecLowers.has(secName.toLowerCase())) return;
-    existingSecLowers.add(secName.toLowerCase());
-    allItems.push({ rowNumber: null, provIdx: idx, seccio: secName, clau: 'Empresa_Persona', valor: p.nom || '', notes: '' });
-    if (p.telefon) allItems.push({ rowNumber: null, provIdx: idx, seccio: secName, clau: 'Telefon', valor: p.telefon, notes: '' });
-    if (p.notes) allItems.push({ rowNumber: null, provIdx: idx, seccio: secName, clau: 'Notes', valor: p.notes, notes: '' });
-  });
 
   const renderConfigList = (sec) => {
     const items = allItems.filter(c => c.seccio === sec);
