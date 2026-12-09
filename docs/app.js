@@ -684,6 +684,19 @@ function renderDashboard_(res) {
     }
   }
 
+  // Avisos de derrames actives o planificades visibles per a tots els veïns
+  const myPisDash = String(s.pis || '').trim().toLowerCase();
+  const visibleDerrames = (tr.derrames || []).filter(d => d.estat === 'Activa' || d.estat === 'Planificada');
+  visibleDerrames.forEach(d => {
+    const myPay = (d.pagaments || []).find(p => formatPis_(p.pis).toLowerCase() === myPisDash);
+    if (myPay && (myPay.estat === 'Pendent' || myPay.estat === 'Parcial')) {
+      const rest = Math.max(0, (myPay.importAssignat || 0) - (myPay.importPagat || 0));
+      const dueTxt = d.dataLimit ? ` · ${t('derramaDueDate')}: ${formatDateShort_(d.dataLimit)}` : '';
+      const statusTag = d.estat === 'Planificada' ? ` (${t('derramaPlannedNotice')})` : '';
+      alerts.push(`<a class="alert-item" href="#" onclick="event.preventDefault(); window._trTab='DERRAMES'; window._trDerramaId='${escapeHtml(d.idDerrama)}'; navigate('treasury');"><span class="alert-item-left"><span class="alert-item-icon">${icon('alert')}</span><span><strong>${escapeHtml(d.titol)}</strong>${escapeHtml(statusTag)}: <strong>${escapeHtml(formatEur(rest))}</strong>${escapeHtml(dueTxt)}</span></span><span class="alert-item-chevron">${icon('chevron-right')}</span></a>`);
+    }
+  });
+
   const showPinBanner = (window._otpRequested || s.hasPin === false) && !window._pinBannerDismissed;
 
   document.getElementById('main-content').innerHTML = `
@@ -868,6 +881,13 @@ function renderMyFlat_(res) {
   const o = res.owner, r = res.resident;
   const tr = window.STATE.cache.treasury || {};
   const myQuota = (tr.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === String(o.pis || '').trim().toLowerCase());
+  const myPisNorm = formatPis_(o.pis).toLowerCase();
+  const myDerrames = (tr.derrames || [])
+    .map(d => ({
+      derrama: d,
+      pay: (d.pagaments || []).find(p => formatPis_(p.pis).toLowerCase() === myPisNorm)
+    }))
+    .filter(x => x.pay);
   const qDefs = [
     { label: 'T1', idx: 0 },
     { label: 'T2', idx: 3 },
@@ -890,6 +910,28 @@ function renderMyFlat_(res) {
             return `<div style="padding:10px;border-radius:10px;background:var(--surface-low);border:1px solid var(--border);text-align:center;">
               <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">${d.label}</div>
               <span class="badge ${v ? 'badge-ok' : 'badge-warn'}">${v ? (isNaN(Number(v)) ? escapeHtml(v) : escapeHtml(v + ' €')) : escapeHtml(t('pendingLabel'))}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : ''}
+    ${myDerrames.length > 0 ? `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <h3 style="margin:0;">${escapeHtml(t('myDerramesTitle'))}</h3>
+          <button type="button" class="btn btn-sm" onclick="window._trTab='DERRAMES'; navigate('treasury');">${escapeHtml(t('tabDerrames'))}</button>
+        </div>
+        <div style="display:grid;gap:10px;">
+          ${myDerrames.map(({ derrama, pay }) => {
+            const cls = pay.estat === 'Pagat' || pay.estat === 'Exempt' ? 'badge-ok' : (pay.estat === 'Parcial' ? 'badge-info' : 'badge-warn');
+            return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--surface-low);border:1px solid var(--border);">
+              <div>
+                <div style="font-weight:600;">${escapeHtml(derrama.titol)} <span class="badge ${derrama.estat === 'Planificada' ? 'badge-info' : ''}" style="margin-left:4px;">${escapeHtml(tVal(derrama.estat))}</span></div>
+                <div style="font-size:12px;color:var(--muted);">${derrama.dataLimit ? `${escapeHtml(t('derramaDueDate'))}: ${escapeHtml(formatDateShort_(derrama.dataLimit))}` : ''}${derrama.descripcio ? ` · ${escapeHtml(derrama.descripcio)}` : ''}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:13px;font-weight:600;">${escapeHtml(formatEur(pay.importPagat))} / ${escapeHtml(formatEur(pay.importAssignat))}</span>
+                <span class="badge ${cls}">${escapeHtml(tVal(pay.estat))}</span>
+              </div>
             </div>`;
           }).join('')}
         </div>
@@ -1057,7 +1099,7 @@ function formatDateShort_(str) {
 }
 
 function renderTreasury_(res) {
-  const cats = ['Quota / Ingrés', 'Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Manteniment bancari', 'Taxes i Administració', 'Reformes i Reparacions', 'Altres'];
+  const cats = ['Quota / Ingrés', 'Derrama', 'Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Manteniment bancari', 'Taxes i Administració', 'Reformes i Reparacions', 'Altres'];
   window._treasuryCats = cats;
 
   const allMovs = res.movements || [];
@@ -1131,10 +1173,15 @@ function renderTreasury_(res) {
     <div class="filter-pills" style="margin-bottom:14px;">
       <button type="button" class="pill-btn ${window._trTab === 'MOVS' ? 'active' : ''}" onclick="window._trTab='MOVS'; renderTreasury_(window.STATE.cache.treasury);">${icon('trending-up')} ${t('tabMovements')}</button>
       <button type="button" class="pill-btn ${window._trTab === 'QUOTAS' ? 'active' : ''}" onclick="window._trTab='QUOTAS'; renderTreasury_(window.STATE.cache.treasury);">${icon('myflat')} ${t('tabQuotas')}</button>
+      <button type="button" class="pill-btn ${window._trTab === 'DERRAMES' ? 'active' : ''}" onclick="window._trTab='DERRAMES'; renderTreasury_(window.STATE.cache.treasury);">${icon('alert')} ${t('tabDerrames')}</button>
     </div>`;
 
   if (window._trTab === 'QUOTAS') {
     renderQuotasTab_(res, subTabsHtml);
+    return;
+  }
+  if (window._trTab === 'DERRAMES') {
+    renderDerramesTab_(res, subTabsHtml);
     return;
   }
 
@@ -1647,16 +1694,360 @@ async function createQuotaYear_(yr) {
   } catch (err) { onGasError(err); }
 }
 
+function renderDerramesTab_(res, subTabsHtml) {
+  const derrames = res.derrames || [];
+  const myPis = (window.STATE.session && window.STATE.session.pis || '').trim().toLowerCase();
+  let sel = derrames.find(d => d.idDerrama === window._trDerramaId) || derrames[0] || null;
+  if (sel) window._trDerramaId = sel.idDerrama;
+
+  const works = (window.STATE.cache.works && window.STATE.cache.works.works) || [];
+  const linkedWork = sel && sel.idObra ? works.find(w => w.id === sel.idObra) : null;
+
+  document.getElementById('main-content').innerHTML = `
+    ${toolbarHtml_(t('navTreasury'))}
+    ${subTabsHtml}
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        ${derrames.length > 0 ? `
+          <label for="der-sel" style="margin:0;">${escapeHtml(t('derramaSelect'))}</label>
+          <select id="der-sel" onchange="window._trDerramaId=this.value; renderTreasury_(window.STATE.cache.treasury);" style="width:auto;margin:0;min-height:34px;">
+            ${derrames.map(d => `<option value="${escapeHtml(d.idDerrama)}" ${sel && sel.idDerrama === d.idDerrama ? 'selected' : ''}>${escapeHtml(d.titol)} (${escapeHtml(tVal(d.estat))})</option>`).join('')}
+          </select>
+        ` : ''}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        ${res.isBoard && sel ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalBatchDerrama_('${escapeHtml(sel.idDerrama)}')">${icon('edit')} ${escapeHtml(t('derramaBatchBtn'))}</button>` : ''}
+        ${res.isBoard ? `<button type="button" class="btn btn-sm ${sel ? '' : 'btn-primary'}" onclick="modalEditDerrama_()">${icon('plus')} ${escapeHtml(t('newDerrama'))}</button>` : ''}
+      </div>
+    </div>
+
+    ${!sel ? `<div class="card"><p style="margin:0;color:var(--muted);">${escapeHtml(t('noDerrames'))}</p></div>` : `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;">${escapeHtml(sel.titol)}</h3>
+              <span class="badge ${sel.estat === 'Activa' ? 'badge-warn' : (sel.estat === 'Tancada' ? 'badge-ok' : 'badge-info')}">${escapeHtml(tVal(sel.estat))}</span>
+              ${sel.dataLimit ? `<span class="badge">${escapeHtml(t('derramaDueDate'))}: ${escapeHtml(formatDateShort_(sel.dataLimit))}</span>` : ''}
+            </div>
+            ${sel.descripcio ? `<p style="margin:8px 0 0;color:var(--muted);font-size:13px;">${escapeHtml(sel.descripcio)}</p>` : ''}
+            ${linkedWork ? `<p style="margin:6px 0 0;font-size:12px;"><a href="#" onclick="event.preventDefault(); navigate('works');">${icon('works')} ${escapeHtml(linkedWork.titol)}</a></p>` : ''}
+          </div>
+          ${res.isBoard ? `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" onclick="modalEditDerrama_('${escapeHtml(sel.idDerrama)}')">${icon('edit')} ${escapeHtml(t('editDerrama'))}</button>
+              <button type="button" class="btn btn-sm" style="color:var(--danger);" onclick="deleteDerramaConfirm_('${escapeHtml(sel.idDerrama)}')">${icon('trash')}</button>
+            </div>` : ''}
+        </div>
+      </div>
+
+      <div class="grid-kpi">
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaExpected'))}</div><div class="kpi-val">${escapeHtml(formatEur(sel.stats.totalAssignat))}</div></div>
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaCollected'))}</div><div class="kpi-val" style="color:var(--success);">${escapeHtml(formatEur(sel.stats.totalPagat))}</div></div>
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaPending'))}</div><div class="kpi-val" style="color:${sel.stats.totalPendent > 0 ? 'var(--warning)' : 'var(--success)'};">${escapeHtml(formatEur(sel.stats.totalPendent))}</div></div>
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaFlatsPaid'))}</div><div class="kpi-val">${sel.stats.pisosPagats} / ${sel.stats.pisosTotal}</div></div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table class="mobile-cards">
+            <thead>
+              <tr>
+                <th>${t('colFlat')}</th>
+                <th>${t('name')}</th>
+                <th>${escapeHtml(t('derramaAssigned'))}</th>
+                <th>${escapeHtml(t('derramaPaid'))}</th>
+                <th>${t('colDate')}</th>
+                <th>${t('colStatus')}</th>
+                ${res.isBoard ? `<th>${t('colActions')}</th>` : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${(sel.pagaments || []).map(p => {
+                const pisLabel = formatPis_(p.pis);
+                const isMine = myPis && pisLabel.toLowerCase() === myPis;
+                const cls = p.estat === 'Pagat' || p.estat === 'Exempt' ? 'badge-ok' : (p.estat === 'Parcial' ? 'badge-info' : 'badge-warn');
+                return `<tr class="${isMine ? 'row-highlight' : ''}">
+                  <td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(pisLabel)}</strong></td>
+                  <td data-label="${escapeHtml(t('name'))}">${escapeHtml(p.nom)}</td>
+                  <td data-label="${escapeHtml(t('derramaAssigned'))}">${escapeHtml(formatEur(p.importAssignat))}</td>
+                  <td data-label="${escapeHtml(t('derramaPaid'))}"><strong>${escapeHtml(formatEur(p.importPagat))}</strong></td>
+                  <td data-label="${escapeHtml(t('colDate'))}">${p.dataPagament ? escapeHtml(formatDateShort_(p.dataPagament)) : '—'}</td>
+                  <td data-label="${escapeHtml(t('colStatus'))}"><span class="badge ${cls}">${escapeHtml(tVal(p.estat))}</span></td>
+                  ${res.isBoard ? `
+                    <td data-label="${escapeHtml(t('colActions'))}">
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        ${p.estat !== 'Pagat' && p.estat !== 'Exempt' ? `<button type="button" class="btn btn-sm btn-primary" style="min-height:28px;padding:2px 8px;" onclick="quickMarkDerramaPaid_('${escapeHtml(sel.idDerrama)}','${escapeHtml(p.pis)}',${p.importAssignat})">${escapeHtml(t('derramaMarkPaidQuick'))}</button>` : ''}
+                        <button type="button" class="btn btn-sm" style="min-height:28px;padding:2px 8px;" onclick="modalEditDerramaPayment_('${escapeHtml(sel.idDerrama)}','${escapeHtml(p.pis)}')">${icon('edit')}</button>
+                      </div>
+                    </td>` : ''}
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `}`;
+}
+
+function modalEditDerrama_(idDerrama) {
+  const tr = window.STATE.cache.treasury || {};
+  const der = idDerrama ? (tr.derrames || []).find(d => d.idDerrama === idDerrama) : null;
+  const works = (window.STATE.cache.works && window.STATE.cache.works.works) || [];
+  const activeFlatsCount = Math.max(1, (tr.quotas || []).length || 12);
+  const curYr = String(new Date().getFullYear());
+
+  openModal(der ? t('editDerrama') : t('newDerrama'), `
+    <form onsubmit="event.preventDefault(); submitDerrama_('${escapeHtml(idDerrama || '')}');">
+      <label for="m-der-titol">${t('colTitle')}</label>
+      <input id="m-der-titol" required value="${escapeHtml(der ? der.titol : '')}" placeholder="Derrama Juliol 2026">
+      <label for="m-der-desc">${t('description') || 'Descripció'}</label>
+      <textarea id="m-der-desc" rows="2" placeholder="Motiu o detall de la derrama">${escapeHtml(der ? der.descripcio : '')}</textarea>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label for="m-der-per-pis">${escapeHtml(t('derramaPerFlat'))}</label>
+          <input id="m-der-per-pis" type="number" step="0.01" min="0" value="${der ? der.importPerPis : ''}" placeholder="300" oninput="onDerramaPerFlatInput_(${activeFlatsCount})">
+        </div>
+        <div>
+          <label for="m-der-total">${escapeHtml(t('derramaTotalTarget'))}</label>
+          <input id="m-der-total" type="number" step="0.01" min="0" value="${der ? der.importTotal : ''}" placeholder="${activeFlatsCount * 300}" oninput="onDerramaTotalInput_(${activeFlatsCount})">
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label for="m-der-limit">${escapeHtml(t('derramaDueDate'))}</label>
+          <input id="m-der-limit" type="date" value="${escapeHtml(der ? der.dataLimit : `${curYr}-07-31`)}">
+        </div>
+        <div>
+          <label for="m-der-estat">${t('colStatus')}</label>
+          <select id="m-der-estat">
+            <option value="Planificada" ${!der || der.estat === 'Planificada' ? 'selected' : ''}>${escapeHtml(tVal('Planificada'))}</option>
+            <option value="Activa" ${der && der.estat === 'Activa' ? 'selected' : ''}>${escapeHtml(tVal('Activa'))}</option>
+            <option value="Tancada" ${der && der.estat === 'Tancada' ? 'selected' : ''}>${escapeHtml(tVal('Tancada'))}</option>
+          </select>
+        </div>
+      </div>
+      <label for="m-der-obra">${escapeHtml(t('derramaLinkedWork'))}</label>
+      <select id="m-der-obra">
+        <option value="">—</option>
+        ${works.map(w => `<option value="${escapeHtml(w.id)}" ${der && der.idObra === w.id ? 'selected' : ''}>${escapeHtml(w.titol)} (${escapeHtml(w.any)})</option>`).join('')}
+      </select>
+      ${der ? `
+        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:400;cursor:pointer;">
+          <input type="checkbox" id="m-der-upd-pend" style="width:auto;margin:0;">
+          <span>${escapeHtml(t('derramaUpdatePendingHint'))}</span>
+        </label>` : ''}
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+function onDerramaPerFlatInput_(flatsCount) {
+  const per = parseFloat((document.getElementById('m-der-per-pis') || {}).value);
+  const totEl = document.getElementById('m-der-total');
+  if (totEl && !isNaN(per) && flatsCount > 0) {
+    totEl.value = Math.round(per * flatsCount * 100) / 100;
+  }
+}
+
+function onDerramaTotalInput_(flatsCount) {
+  const tot = parseFloat((document.getElementById('m-der-total') || {}).value);
+  const perEl = document.getElementById('m-der-per-pis');
+  if (perEl && !isNaN(tot) && flatsCount > 0) {
+    perEl.value = Math.round((tot / flatsCount) * 100) / 100;
+  }
+}
+
+async function submitDerrama_(idDerrama) {
+  const payload = {
+    idDerrama: idDerrama || undefined,
+    titol: document.getElementById('m-der-titol').value.trim(),
+    descripcio: document.getElementById('m-der-desc').value.trim(),
+    importPerPis: Number(document.getElementById('m-der-per-pis').value) || 0,
+    importTotal: Number(document.getElementById('m-der-total').value) || 0,
+    dataLimit: document.getElementById('m-der-limit').value,
+    any: (document.getElementById('m-der-limit').value || String(new Date().getFullYear())).slice(0, 4),
+    estat: document.getElementById('m-der-estat').value,
+    idObra: document.getElementById('m-der-obra').value,
+    updatePendingAmounts: Boolean((document.getElementById('m-der-upd-pend') || {}).checked)
+  };
+  setModalBusy(true);
+  try {
+    const res = await callApi('saveDerrama', window.STATE.token, payload);
+    if (res && res.idDerrama) window._trDerramaId = res.idDerrama;
+    closeModal();
+    invalidateCaches_(['dashboard']);
+    showToast(t('savedOk'), 'ok');
+    loadTreasury();
+  } catch (err) {
+    setModalBusy(false);
+    showModalError(tErr(err.message));
+  }
+}
+
+async function deleteDerramaConfirm_(idDerrama) {
+  if (!confirm(t('deleteDerramaConfirm'))) return;
+  showToast(t('loading'));
+  try {
+    await callApi('deleteDerrama', window.STATE.token, idDerrama);
+    if (window._trDerramaId === idDerrama) window._trDerramaId = null;
+    invalidateCaches_(['dashboard']);
+    showToast(t('savedOk'), 'ok');
+    loadTreasury();
+  } catch (err) { onGasError(err); }
+}
+
+async function quickMarkDerramaPaid_(idDerrama, pis, importAssignat) {
+  showToast(t('loading'));
+  try {
+    await callApi('updateDerramaPayment', window.STATE.token, {
+      idDerrama,
+      pis,
+      importPagat: Number(importAssignat) || 0
+    });
+    invalidateCaches_(['dashboard']);
+    showToast(t('savedOk'), 'ok');
+    loadTreasury();
+  } catch (err) { onGasError(err); }
+}
+
+function modalEditDerramaPayment_(idDerrama, pis) {
+  const der = ((window.STATE.cache.treasury && window.STATE.cache.treasury.derrames) || []).find(d => d.idDerrama === idDerrama);
+  if (!der) return;
+  const p = (der.pagaments || []).find(x => formatPis_(x.pis) === formatPis_(pis));
+  if (!p) return;
+
+  openModal(`${t('derramaEditPayment')} · ${formatPis_(p.pis)}`, `
+    <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(p.nom)} · ${escapeHtml(der.titol)}</p>
+    <form onsubmit="event.preventDefault(); submitDerramaPayment_('${escapeHtml(idDerrama)}','${escapeHtml(p.pis)}');">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label for="m-dp-ass">${escapeHtml(t('derramaAssigned'))} (€)</label>
+          <input id="m-dp-ass" type="number" step="0.01" min="0" value="${p.importAssignat}">
+        </div>
+        <div>
+          <label for="m-dp-pag">${escapeHtml(t('derramaPaid'))} (€)</label>
+          <input id="m-dp-pag" type="number" step="0.01" min="0" value="${p.importPagat}">
+        </div>
+      </div>
+      <label for="m-dp-data">${t('colDate')}</label>
+      <input id="m-dp-data" type="date" value="${escapeHtml(p.dataPagament)}">
+      <label for="m-dp-notes">${t('colNotes')}</label>
+      <input id="m-dp-notes" value="${escapeHtml(p.notes || '')}" placeholder="Transferència / Exempt...">
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-weight:400;cursor:pointer;">
+        <input type="checkbox" id="m-dp-exempt" ${p.estat === 'Exempt' ? 'checked' : ''} style="width:auto;margin:0;">
+        <span>${escapeHtml(tVal('Exempt'))}</span>
+      </label>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitDerramaPayment_(idDerrama, pis) {
+  const isExempt = Boolean((document.getElementById('m-dp-exempt') || {}).checked);
+  const payload = {
+    idDerrama,
+    pis,
+    importAssignat: Number(document.getElementById('m-dp-ass').value) || 0,
+    importPagat: Number(document.getElementById('m-dp-pag').value) || 0,
+    dataPagament: document.getElementById('m-dp-data').value,
+    notes: document.getElementById('m-dp-notes').value.trim(),
+    estat: isExempt ? 'Exempt' : ''
+  };
+  setModalBusy(true);
+  try {
+    await callApi('updateDerramaPayment', window.STATE.token, payload);
+    closeModal();
+    invalidateCaches_(['dashboard']);
+    showToast(t('savedOk'), 'ok');
+    loadTreasury();
+  } catch (err) {
+    setModalBusy(false);
+    showModalError(tErr(err.message));
+  }
+}
+
+function modalBatchDerrama_(idDerrama) {
+  const der = ((window.STATE.cache.treasury && window.STATE.cache.treasury.derrames) || []).find(d => d.idDerrama === idDerrama);
+  if (!der || !(der.pagaments || []).length) return;
+
+  openModal(`${t('derramaBatchTitle')} · ${der.titol}`, `
+    <form onsubmit="event.preventDefault(); submitBatchDerrama_('${escapeHtml(idDerrama)}');">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button type="button" class="btn btn-sm" onclick="markAllBatchDerramaPaid_()">${escapeHtml(t('derramaMarkAllPaid'))}</button>
+      </div>
+      <div style="max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;">
+        ${der.pagaments.map(p => `
+          <div style="display:grid;grid-template-columns:64px 1fr 95px 95px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);">
+            <strong>${escapeHtml(formatPis_(p.pis))}</strong>
+            <span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.nom)}</span>
+            <input type="number" step="0.01" min="0" class="bd-ass-val" data-pis="${escapeHtml(p.pis)}" value="${p.importAssignat}" style="margin:0;min-height:32px;padding:4px 8px;" title="${escapeHtml(t('derramaAssigned'))}">
+            <input type="number" step="0.01" min="0" class="bd-pag-val" data-pis="${escapeHtml(p.pis)}" value="${p.importPagat}" style="margin:0;min-height:32px;padding:4px 8px;" title="${escapeHtml(t('derramaPaid'))}">
+          </div>
+        `).join('')}
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button type="submit" class="btn btn-primary">${escapeHtml(t('save'))}</button>
+      </div>
+    </form>`, true);
+}
+
+function markAllBatchDerramaPaid_() {
+  document.querySelectorAll('#modal-body .bd-pag-val').forEach(inp => {
+    const pis = inp.getAttribute('data-pis');
+    const assInp = document.querySelector(`#modal-body .bd-ass-val[data-pis="${CSS.escape(pis)}"]`);
+    if (assInp) inp.value = assInp.value;
+  });
+}
+
+async function submitBatchDerrama_(idDerrama) {
+  const entries = Array.from(document.querySelectorAll('#modal-body .bd-pag-val')).map(inp => {
+    const pis = inp.getAttribute('data-pis');
+    const assInp = document.querySelector(`#modal-body .bd-ass-val[data-pis="${CSS.escape(pis)}"]`);
+    return {
+      pis,
+      importAssignat: Number(assInp ? assInp.value : 0) || 0,
+      importPagat: Number(inp.value) || 0
+    };
+  });
+  setModalBusy(true);
+  try {
+    await callApi('updateDerramaPaymentsBatch', window.STATE.token, idDerrama, entries);
+    closeModal();
+    invalidateCaches_(['dashboard']);
+    showToast(t('savedOk'), 'ok');
+    loadTreasury();
+  } catch (err) {
+    setModalBusy(false);
+    showModalError(tErr(err.message));
+  }
+}
+
 function modalReviewMovement(idHash) {
   const m = window.STATE.cache.treasury.movements.find(x => x.idHash === idHash);
   if (!m) return;
   const cats = window._treasuryCats || ['Altres'];
   const catOpts = cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('');
+  const derrames = ((window.STATE.cache.treasury && window.STATE.cache.treasury.derrames) || []).filter(d => d.estat !== 'Tancada');
+  const derOpts = [`<option value="">${escapeHtml(t('derramaNoLink'))}</option>`]
+    .concat(derrames.map(d => `<option value="${escapeHtml(d.idDerrama)}">${escapeHtml(d.titol)}</option>`)).join('');
+
   openModal(t('reviewMovement'), `
     <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(formatDateShort_(m.data))} · <strong>${escapeHtml(m.concepte)}</strong> (${escapeHtml(formatEur(m.import))})</p>
     <form onsubmit="event.preventDefault(); submitReviewMovement('${escapeHtml(m.idHash)}');">
       <label for="m-mv-cat">${t('colCategory')}</label>
-      <select id="m-mv-cat">${catOpts}</select>
+      <select id="m-mv-cat" onchange="onReviewCatChange_()">${catOpts}</select>
+      <div id="m-mv-derrama-wrap" class="${m.categoria === 'Derrama' && derrames.length > 0 ? '' : 'hidden'}" style="padding:10px;border-radius:10px;background:var(--surface-low);border:1px solid var(--border);margin-bottom:10px;">
+        <label for="m-mv-der" style="margin-top:0;">${escapeHtml(t('derramaLinkBank'))}</label>
+        <select id="m-mv-der" onchange="onReviewDerramaChange_()">${derOpts}</select>
+        <label for="m-mv-der-pis">${escapeHtml(t('colFlat'))}</label>
+        <select id="m-mv-der-pis"><option value="">—</option></select>
+      </div>
       <label for="m-mv-est">${t('colStatus')}</label>
       <select id="m-mv-est">
         <option value="Conciliat" ${m.estat === 'Conciliat' ? 'selected' : ''}>${escapeHtml(tVal('Conciliat'))}</option>
@@ -1671,14 +2062,45 @@ function modalReviewMovement(idHash) {
     </form>`);
 }
 
+function onReviewCatChange_() {
+  const cat = (document.getElementById('m-mv-cat') || {}).value;
+  const wrap = document.getElementById('m-mv-derrama-wrap');
+  const derrames = ((window.STATE.cache.treasury && window.STATE.cache.treasury.derrames) || []).filter(d => d.estat !== 'Tancada');
+  if (wrap) wrap.classList.toggle('hidden', cat !== 'Derrama' || derrames.length === 0);
+}
+
+function onReviewDerramaChange_() {
+  const idDer = (document.getElementById('m-mv-der') || {}).value;
+  const pisSel = document.getElementById('m-mv-der-pis');
+  if (!pisSel) return;
+  const der = ((window.STATE.cache.treasury && window.STATE.cache.treasury.derrames) || []).find(d => d.idDerrama === idDer);
+  if (!der) {
+    pisSel.innerHTML = '<option value="">—</option>';
+    return;
+  }
+  pisSel.innerHTML = '<option value="">—</option>' + (der.pagaments || []).map(p =>
+    `<option value="${escapeHtml(p.pis)}">${escapeHtml(formatPis_(p.pis))} · ${escapeHtml(p.nom)} (${escapeHtml(tVal(p.estat))})</option>`
+  ).join('');
+}
+
 async function submitReviewMovement(idHash) {
   const categoria = document.getElementById('m-mv-cat').value;
   const estat = document.getElementById('m-mv-est').value;
   const referencia = document.getElementById('m-mv-ref').value.trim();
+  const idDer = (document.getElementById('m-mv-der') || {}).value || '';
+  const pisDer = (document.getElementById('m-mv-der-pis') || {}).value || '';
+  const linkDerrama = (categoria === 'Derrama' && idDer && pisDer) ? { idDerrama: idDer, pis: pisDer } : null;
+
   setModalBusy(true);
   try {
-    await callApi('updateBankMovement', window.STATE.token, idHash, categoria, estat, referencia);
+    await callApi('updateBankMovement', window.STATE.token, idHash, categoria, estat, referencia, linkDerrama);
     closeModal();
+    if (linkDerrama) {
+      invalidateCaches_(['dashboard']);
+      showToast(t('savedOk'), 'ok');
+      loadTreasury();
+      return;
+    }
     const movs = (window.STATE.cache.treasury && window.STATE.cache.treasury.movements) || [];
     const target = movs.find(x => x.idHash === idHash);
     if (target) {

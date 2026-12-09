@@ -25,6 +25,7 @@ function autoCategorizeMovement_(concepto, importe) {
   if (c.includes('COMISI') || c.includes('COMISSI') || c.includes('MANTENIM') || c.includes('CAIXA') || c.includes('SERVEIS BANC')) return 'Manteniment bancari';
   if (c.includes('DIPUTACI') || c.includes('TAXA') || c.includes('AJUNTAMENT') || c.includes('EMBARG')) return 'Taxes i Administració';
   if (c.includes('SERVILLAR') || c.includes('PINTURA') || c.includes('OBRA') || c.includes('REPAR')) return 'Reformes i Reparacions';
+  if (importe > 0 && c.includes('DERRAMA')) return 'Derrama';
   if (importe > 0) return 'Quota / Ingrés';
   return 'Altres';
 }

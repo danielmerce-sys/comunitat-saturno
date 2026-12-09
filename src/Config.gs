@@ -32,7 +32,9 @@ const CONFIG = {
     TEMES_PENDENTS: 'Temes_Pendents',
     REUNIONS: 'Reunions',
     PUNTS_REUNIO: 'Punts_Reunio',
-    ACTUACIONS_DOCS: 'Actuacions_Documents'
+    ACTUACIONS_DOCS: 'Actuacions_Documents',
+    DERRAMES: 'Derrames',
+    DERRAMES_PAGAMENTS: 'Derrames_Pagaments'
   },
 
   ROLES: {
@@ -187,6 +189,16 @@ function setupMasterWorkbook() {
   ensureSheetWithHeaders_(ss, CONFIG.SHEETS.ACTUACIONS_DOCS, [
     'ID_Relacio', 'Tipus_Entitat', 'ID_Entitat', 'Tipus_Doc', 'Nom_Doc',
     'Drive_File_ID', 'URL', 'ID_Moviment_Banc', 'Data_Alta', 'Pujat_Per'
+  ]);
+
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.DERRAMES, [
+    'ID_Derrama', 'Titol', 'Descripcio', 'Any', 'Import_Total', 'Import_Per_Pis',
+    'Data_Limit', 'Estat', 'ID_Obra', 'ID_Punt_Acta', 'Data_Creacio'
+  ]);
+
+  ensureSheetWithHeaders_(ss, CONFIG.SHEETS.DERRAMES_PAGAMENTS, [
+    'ID_Derrama', 'Pis', 'Nom', 'Import_Assignat', 'Import_Pagat',
+    'Data_Pagament', 'Estat', 'ID_Moviment_Banc', 'Notes'
   ]);
 
   // 7. Assegurar subcarpetes per a importació bancària i plantilles de reunions

@@ -144,3 +144,15 @@ test('getCurrentYearSuffix_ returns 2-digit year dynamically', () => {
   assert.equal(gas.getCurrentYearSuffix_(new Date(2027, 0, 1)), '27');
   assert.equal(gas.getCurrentYearSuffix_(new Date(2030, 5, 15)), '30');
 });
+
+test('computeDerramaPaymentStatus_ computes Pagat, Parcial, Pendent, and Exempt', () => {
+  assert.equal(gas.computeDerramaPaymentStatus_(300, 300, ''), 'Pagat');
+  assert.equal(gas.computeDerramaPaymentStatus_(300, 150, ''), 'Parcial');
+  assert.equal(gas.computeDerramaPaymentStatus_(300, 0, ''), 'Pendent');
+  assert.equal(gas.computeDerramaPaymentStatus_(300, 0, 'Exempt'), 'Exempt');
+});
+
+test('autoCategorizeMovement_ detects incoming DERRAMA transfers', () => {
+  assert.equal(gas.autoCategorizeMovement_('TRANSFERENCIA DERRAMA JULIOL 2-1', 300), 'Derrama');
+  assert.equal(gas.autoCategorizeMovement_('PAGO DERRAMA', -300), 'Altres');
+});
