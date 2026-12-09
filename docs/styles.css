@@ -417,7 +417,9 @@ input:focus, select:focus, textarea:focus {
 .btn-sm { min-height: 36px; padding: 6px 14px; font-size: 12px; }
 
 .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 4px 10px;
   border-radius: 9999px;
   font-size: 12px;
@@ -425,7 +427,12 @@ input:focus, select:focus, textarea:focus {
   background: var(--surface-container);
   color: var(--text);
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+td .badge,
+.point-card-header .badge,
+.md-accordion-right .badge {
+  white-space: nowrap;
 }
 .badge-info { background: var(--primary-container); color: var(--on-primary-container); }
 .badge-ok { background: var(--success-bg); color: var(--success); }
