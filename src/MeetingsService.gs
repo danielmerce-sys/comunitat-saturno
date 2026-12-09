@@ -14,6 +14,10 @@ function formatSheetDate_(val) {
     const d = new Date(s);
     if (!isNaN(d.getTime())) return Utilities.formatDate(d, 'Europe/Madrid', 'yyyy-MM-dd');
   }
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}-${String(dmy[1]).padStart(2, '0')}`;
+  }
   return s;
 }
 
@@ -230,6 +234,7 @@ function saveMeetingsOrder(token, order) {
 
 function saveMeeting(token, payload) {
   requireBoard_(token);
+  payload = payload || {};
   return withScriptLock_(() => {
     const ss = getMasterSpreadsheet();
     const rSheet = ensureSheetWithHeaders_(ss, CONFIG.SHEETS.REUNIONS, [

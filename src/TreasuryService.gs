@@ -46,7 +46,7 @@ function getTreasuryData(token, yearSuffix, ctx) {
     .sort((a, b) => b.localeCompare(a));
   let quotas = [];
   if (ingSheet && ingSheet.getLastRow() >= 3) {
-    const ingLastRow = Math.min(ingSheet.getLastRow(), 150);
+    const ingLastRow = ingSheet.getLastRow();
     const lastCol = Math.min(ingSheet.getLastColumn(), 17);
     const headers = ingSheet.getRange(2, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
     const rows = ingSheet.getRange(3, 1, ingLastRow - 2, lastCol).getValues();
@@ -116,14 +116,26 @@ function getTreasuryData(token, yearSuffix, ctx) {
   };
 }
 
-function updateQuotaCell(token, yearSuffix, rowNumber, colIndex, value) {
+function resolveQuotaRowByPis_(ingSheet, pis, fallbackRow) {
+  const target = formatPisCell_(pis).toLowerCase();
+  if (target && ingSheet.getLastRow() >= 3) {
+    const numRows = ingSheet.getLastRow() - 2;
+    const pisVals = ingSheet.getRange(3, 2, numRows, 1).getValues();
+    const idx = pisVals.findIndex(r => formatPisCell_(r[0]).toLowerCase() === target);
+    if (idx !== -1) return idx + 3;
+  }
+  return Number(fallbackRow);
+}
+
+function updateQuotaCell(token, yearSuffix, rowNumber, colIndex, value, pis) {
   requireBoard_(token);
   return withScriptLock_(() => {
     const yr = String(yearSuffix || getCurrentYearSuffix_()).trim();
     const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
     if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
-    const row = Number(rowNumber);
+    const row = resolveQuotaRowByPis_(ingSheet, pis, rowNumber);
     const col = Number(colIndex);
+    if (!row || row < 3 || row > ingSheet.getLastRow()) throw new Error('Fila de quota no trobada.');
     const raw = String(value === undefined || value === null ? '' : value).trim();
     const num = Number(raw.replace(',', '.'));
     const cellVal = (raw !== '' && !isNaN(num)) ? num : raw;
@@ -148,12 +160,19 @@ function updateQuotaColumnBatch(token, yearSuffix, colIndex, entries) {
     if (lastRow < 3) return { ok: true, updated: 0 };
 
     const numRows = lastRow - 2;
+    const pisVals = ingSheet.getRange(3, 2, numRows, 1).getValues();
+    const rowByPis = {};
+    pisVals.forEach((r, idx) => {
+      const p = formatPisCell_(r[0]).toLowerCase();
+      if (p) rowByPis[p] = idx + 3;
+    });
     const colVals = ingSheet.getRange(3, col, numRows, 1).getValues();
     const sumFormulas = ingSheet.getRange(3, 17, numRows, 1).getFormulas();
 
     let updated = 0;
     (entries || []).forEach(ent => {
-      const row = Number(ent && ent.rowNumber);
+      const pisKey = ent && ent.pis ? formatPisCell_(ent.pis).toLowerCase() : '';
+      const row = (pisKey && rowByPis[pisKey]) ? rowByPis[pisKey] : Number(ent && ent.rowNumber);
       if (!row || row < 3 || row > lastRow) return;
       const idx = row - 3;
       const raw = String(ent.value === undefined || ent.value === null ? '' : ent.value).trim();

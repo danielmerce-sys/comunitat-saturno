@@ -158,7 +158,13 @@ async function callApi(action, ...args) {
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ action, args })
   });
-  const data = await resp.json();
+  const text = await resp.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new Error(!resp.ok ? `HTTP_${resp.status}` : 'SERVER_INVALID_RESPONSE');
+  }
   if (data && data.ok === false && data.error) {
     throw new Error(data.error);
   }

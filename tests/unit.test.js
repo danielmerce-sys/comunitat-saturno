@@ -245,3 +245,128 @@ test('safeUrl_ blocks javascript: and data: URIs while allowing http(s)', () => 
   assert.equal(safeUrl('data:text/html,<script>alert(1)</script>'), '#');
   assert.equal(safeUrl(''), '#');
 });
+
+function createMockSpreadsheet(initialSheets) {
+  const sheets = new Map();
+  function makeSheet(name, rows) {
+    const data = rows.map(r => r.slice());
+    const padRow = (rIdx, minCols) => {
+      while (data.length <= rIdx) data.push([]);
+      while (data[rIdx].length < minCols) data[rIdx].push('');
+    };
+    return {
+      getName: () => name,
+      getLastRow: () => data.length,
+      getLastColumn: () => data.reduce((m, r) => Math.max(m, r.length), 0),
+      setFrozenRows: () => {},
+      appendRow: (row) => { data.push(row.slice()); },
+      deleteRow: (r1) => { data.splice(r1 - 1, 1); },
+      getRange: (r1, c1, numRows = 1, numCols = 1) => ({
+        getValues: () => {
+          const out = [];
+          for (let r = 0; r < numRows; r++) {
+            const row = data[r1 - 1 + r] || [];
+            const slice = [];
+            for (let c = 0; c < numCols; c++) {
+              slice.push(row[c1 - 1 + c] !== undefined ? row[c1 - 1 + c] : '');
+            }
+            out.push(slice);
+          }
+          return out;
+        },
+        getValue: () => {
+          const row = data[r1 - 1] || [];
+          return row[c1 - 1] !== undefined ? row[c1 - 1] : '';
+        },
+        getFormulas: () => Array.from({ length: numRows }, () => Array(numCols).fill('')),
+        setValues: (vals) => {
+          for (let r = 0; r < numRows; r++) {
+            padRow(r1 - 1 + r, c1 - 1 + numCols);
+            for (let c = 0; c < numCols; c++) {
+              data[r1 - 1 + r][c1 - 1 + c] = vals[r][c];
+            }
+          }
+        },
+        setValue: (val) => {
+          padRow(r1 - 1, c1);
+          data[r1 - 1][c1 - 1] = val;
+        },
+        setFormulas: () => {},
+        setNumberFormat: () => { return this; },
+        setFontWeight: () => { return this; }
+      }),
+      _data: data
+    };
+  }
+  Object.entries(initialSheets).forEach(([k, v]) => sheets.set(k, makeSheet(k, v)));
+  return {
+    getSheetByName: (n) => sheets.get(n) || null,
+    getSheets: () => Array.from(sheets.values()),
+    insertSheet: (n) => {
+      const s = makeSheet(n, []);
+      sheets.set(n, s);
+      return s;
+    }
+  };
+}
+
+test('formatSheetDate_ normalizes dd/MM/yyyy and Date values to yyyy-MM-dd', () => {
+  assert.equal(gas.formatSheetDate_('15/03/2026'), '2026-03-15');
+  assert.equal(gas.formatSheetDate_('5-4-2026'), '2026-04-05');
+  assert.equal(gas.formatSheetDate_('2026-06-01'), '2026-06-01');
+  assert.equal(gas.formatSheetDate_(new Date(2026, 10, 9)), '2026-11-09');
+});
+
+test('updateMyProfile resolves owner by pis even if rowNumber shifted (mocked Sheet)', () => {
+  const mockSs = createMockSpreadsheet({
+    Propietaris: [
+      ['Pis', 'Nom', 'Cognoms', 'Correu', 'Telèfon', 'Rol', 'PIN_Hash', 'Idioma', 'Actiu'],
+      ['1-1', 'Anna', 'Puig', 'anna@test.com', '600111222', 'Veí', '', 'ca', 'Sí'],
+      ['2-1', 'Marc', 'Soler', 'marc@test.com', '600333444', 'President', '', 'ca', 'Sí']
+    ]
+  });
+  gas.SpreadsheetApp = {
+    getActiveSpreadsheet: () => mockSs,
+    flush: () => {}
+  };
+  gas.LockService = {
+    getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} })
+  };
+
+  const cache = gas.CacheService.getScriptCache();
+  cache.put('sess_tok_shift', JSON.stringify({ rowNumber: 99, pis: '2-1', rol: 'President', isBoard: true }));
+
+  gas.updateMyProfile('tok_shift', { telefon: '699888777' });
+  const rowMarc = mockSs.getSheetByName('Propietaris')._data[2];
+  assert.equal(rowMarc[4], '699888777');
+});
+
+test('updateQuotaColumnBatch resolves rows by pis and updates totals (mocked Sheet)', () => {
+  const mockSs = createMockSpreadsheet({
+    'Ingresos 26': [
+      ['', '', 'Ingresos 2026'],
+      ['', 'Pis', 'Nom', 'Gener', 'Febrer', 'Març', 'Abril', 'Maig', 'Juny', 'Juliol', 'Agost', 'Setembre', 'Octubre', 'Novembre', 'Desembre', '', 'Total'],
+      ['', '1-1', 'Anna Puig', '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+      ['', '2-1', 'Marc Soler', '', '', '', '', '', '', '', '', '', '', '', '', '', '']
+    ]
+  });
+  gas.SpreadsheetApp = {
+    getActiveSpreadsheet: () => mockSs,
+    flush: () => {}
+  };
+  gas.LockService = {
+    getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} })
+  };
+
+  const cache = gas.CacheService.getScriptCache();
+  cache.put('sess_tok_board', JSON.stringify({ pis: '2-1', rol: 'President', isBoard: true }));
+
+  const res = gas.updateQuotaColumnBatch('tok_board', '26', 4, [
+    { rowNumber: 999, pis: '1-1', value: '180' },
+    { rowNumber: 998, pis: '2-1', value: '180,50' }
+  ]);
+  assert.equal(res.updated, 2);
+  const sheetData = mockSs.getSheetByName('Ingresos 26')._data;
+  assert.equal(sheetData[2][3], 180);
+  assert.equal(sheetData[3][3], 180.5);
+});

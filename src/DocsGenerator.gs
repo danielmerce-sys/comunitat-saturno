@@ -220,7 +220,7 @@ function checkPisHasPendingDebt_(pis) {
   const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
   let quotaRowMonths = null;
   if (ingSheet && ingSheet.getLastRow() >= 3) {
-    const ingLastRow = Math.min(ingSheet.getLastRow(), 150);
+    const ingLastRow = ingSheet.getLastRow();
     const rows = ingSheet.getRange(3, 1, ingLastRow - 2, 17).getValues();
     const match = rows.find(r => formatPisCell_(r[1]).toLowerCase() === targetPis);
     if (match) {

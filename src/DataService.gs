@@ -224,7 +224,7 @@ function getResidentsTable_(ctx) {
     sheet.getRange(2, 1, 1, 7).setValues([['ID', 'Pis', 'Nom', 'Cognoms', 'Correu', 'Telèfon', 'Notes']]).setFontWeight('bold');
   }
 
-  const lastRow = Math.min(Math.max(sheet.getLastRow(), 2), 150);
+  const lastRow = Math.max(sheet.getLastRow(), 2);
   const lastCol = Math.min(Math.max(sheet.getLastColumn(), 7), 15);
   const maxScan = Math.min(lastRow, 10);
   let headerRow = 2;
@@ -258,7 +258,7 @@ function getResidentsTable_(ctx) {
   const rows = [];
   let lastNonEmptyRow = headerRow;
   if (sheet.getLastRow() >= dataStart) {
-    const data = sheet.getRange(dataStart, 1, Math.min(sheet.getLastRow(), 150) - headerRow, lastCol).getValues();
+    const data = sheet.getRange(dataStart, 1, sheet.getLastRow() - headerRow, lastCol).getValues();
     data.forEach((r, i) => {
       const rowNum = i + dataStart;
       const pis = formatPisCell_(r[colMap.pis]);
@@ -334,7 +334,9 @@ function upsertResidentByPis_(pis, data) {
 function getMyProfile(token, ctx) {
   const session = getSession_(token);
   const table = getOwnerTable_(ctx);
-  const me = table.rows.find(r => r.rowNumber === session.rowNumber);
+  const pisNorm = session.pis ? formatPisCell_(session.pis).toLowerCase() : '';
+  const me = (pisNorm && table.rows.find(r => r.pis && r.pis.toLowerCase() === pisNorm))
+    || table.rows.find(r => r.rowNumber === session.rowNumber);
   if (!me) throw new Error('Propietari no trobat.');
 
   const resMap = getResidentsMap_(ctx);
@@ -362,6 +364,7 @@ function saveMyResident(token, payload) {
 
 function updateMyProfile(token, payload) {
   const session = getSession_(token);
+  payload = payload || {};
   if (payload.newPin !== undefined && String(payload.newPin).trim() !== '') {
     const pin = String(payload.newPin).trim();
     if (pin.length < 4 || pin.length > 12) {
@@ -370,7 +373,9 @@ function updateMyProfile(token, payload) {
   }
   return withScriptLock_(() => {
     const table = getOwnerTable_();
-    const row = session.rowNumber;
+    const pisNorm = session.pis ? formatPisCell_(session.pis).toLowerCase() : '';
+    const matched = pisNorm ? table.rows.find(r => r.pis && r.pis.toLowerCase() === pisNorm) : null;
+    const row = matched ? matched.rowNumber : session.rowNumber;
 
     if (table.colMap['Nom'] !== undefined && payload.nom !== undefined) {
       table.sheet.getRange(row, table.colMap['Nom'] + 1).setValue(String(payload.nom).trim());

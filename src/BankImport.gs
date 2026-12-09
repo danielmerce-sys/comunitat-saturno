@@ -175,6 +175,7 @@ function processPendingBankFolder(token) {
       file.moveTo(processats);
     }
 
+    if (filesProcessed > 0) clearFolderCache_(CONFIG.DRIVE_FOLDERS.BANCO);
     return { ok: true, filesProcessed, totalInserted, totalDuplicates };
   });
 }

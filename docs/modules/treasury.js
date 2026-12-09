@@ -507,7 +507,7 @@ function renderQuotasTab_(res, subTabsHtml) {
 
 function modalEditQuota_(yr, rowNumber, colIndex, pis, label, currentVal) {
   openModal(`${t('editQuotaTitle')} · ${pis} (${label})`, `
-    <form onsubmit="event.preventDefault(); submitQuotaEdit_('${yr}', ${rowNumber}, ${colIndex});">
+    <form onsubmit="event.preventDefault(); submitQuotaEdit_('${escapeHtml(yr)}', ${rowNumber}, ${colIndex}, '${escapeHtml(pis)}');">
       <label for="m-qt-val">${t('quotaAmountHint')}</label>
       <input id="m-qt-val" value="${escapeHtml(currentVal)}" placeholder="180">
       <div style="display:flex;gap:8px;justify-content:flex-end;">
@@ -517,11 +517,11 @@ function modalEditQuota_(yr, rowNumber, colIndex, pis, label, currentVal) {
     </form>`);
 }
 
-async function submitQuotaEdit_(yr, rowNumber, colIndex) {
+async function submitQuotaEdit_(yr, rowNumber, colIndex, pis) {
   const val = document.getElementById('m-qt-val').value;
   setModalBusy(true);
   try {
-    await callApi('updateQuotaCell', window.STATE.token, yr, rowNumber, colIndex, val);
+    await callApi('updateQuotaCell', window.STATE.token, yr, rowNumber, colIndex, val, pis);
     closeModal();
     invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
@@ -575,7 +575,7 @@ function modalBatchQuotas_(yr) {
             <div style="display:grid;grid-template-columns:70px 1fr 110px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);">
               <strong>${escapeHtml(formatPis_(q.pis))}</strong>
               <span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(q.nom)}</span>
-              <input type="text" class="bq-row-val" data-row="${q.rowNumber}" value="${escapeHtml(curVal)}" placeholder="0" style="margin:0;min-height:32px;padding:4px 8px;">
+              <input type="text" class="bq-row-val" data-row="${q.rowNumber}" data-pis="${escapeHtml(q.pis)}" value="${escapeHtml(curVal)}" placeholder="0" style="margin:0;min-height:32px;padding:4px 8px;">
             </div>`;
         }).join('')}
       </div>
@@ -612,6 +612,7 @@ async function submitBatchQuotas_(yr) {
   const colIndex = Number(document.getElementById('m-bq-col').value);
   const entries = Array.from(document.querySelectorAll('#modal-body .bq-row-val')).map(inp => ({
     rowNumber: Number(inp.getAttribute('data-row')),
+    pis: inp.getAttribute('data-pis') || '',
     value: inp.value
   }));
   setModalBusy(true);

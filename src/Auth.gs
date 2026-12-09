@@ -36,7 +36,7 @@ function getOwnerTable_(ctx) {
   const sheet = getSheetByTrimmedName(CONFIG.SHEETS.PROPIETARIS);
   if (!sheet) throw new Error('No s\'ha trobat la pestanya Propietaris.');
 
-  const lastRow = Math.min(sheet.getLastRow(), 150);
+  const lastRow = sheet.getLastRow();
   const lastCol = Math.min(sheet.getLastColumn(), 20);
   if (lastRow < 2) {
     const empty = { sheet, colMap: {}, rows: [] };
