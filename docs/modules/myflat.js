@@ -92,7 +92,7 @@ function renderMyFlat_(res) {
           <label for="pf-pin">${t('newPin')}</label>
           <div class="input-pass-wrap" style="max-width:360px;">
             <input id="pf-pin" type="password" minlength="4" maxlength="12" placeholder="••••">
-            <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="Mostrar PIN">${icon('eye')}</button>
+            <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
           </div>
         </div>
         <div class="fitxa-actions">
@@ -123,9 +123,11 @@ function renderMyFlat_(res) {
         </div>
       </form>
     </div>`;
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 async function saveMyResident(form) {
+  if (window.STATE.isSyncing) { showToast(t('syncing')); return; }
   const btn = document.getElementById('btn-save-resident');
   if (btn) { btn.disabled = true; btn.textContent = t('saving'); }
   const payload = {
@@ -149,6 +151,7 @@ async function saveMyResident(form) {
 }
 
 async function saveMyFlat(form) {
+  if (window.STATE.isSyncing) { showToast(t('syncing')); return; }
   const btn = document.getElementById('btn-save-myflat');
   if (btn) { btn.disabled = true; btn.textContent = t('saving'); }
   const nom = document.getElementById('pf-nom').value.trim();
@@ -191,7 +194,6 @@ async function generateMyCert(btn) {
   showToast(t('generatingDoc'));
   try {
     const res = await callApi('createCorrentPagamentCertificat', window.STATE.token);
-    window.open(res.url, '_blank');
     openGeneratedDocModal(t('downloadCert'), res.url, res.name);
   } catch (err) {
     onGasError(err);

@@ -45,7 +45,13 @@ function silentRefresh_(section) {
       window.STATE.cache.currentQuotas = { year: res.quotaYear, quotas: res.quotas };
     }
     saveDataCache_();
-    if (window.STATE.activeNav === section) renderer(res);
+    if (window.STATE.activeNav === section) {
+      const backdrop = document.getElementById('modal-backdrop');
+      const modalOpen = backdrop && !backdrop.classList.contains('hidden');
+      const active = document.activeElement;
+      const editingForm = active && active.closest && active.closest('#main-content form, #main-content input, #main-content select, #main-content textarea');
+      if (!modalOpen && !editingForm) renderer(res);
+    }
   }).catch(() => {});
 }
 
@@ -168,8 +174,9 @@ function renderMeetings_(res) {
         })
       : allPunts;
 
+    const isFocusedMeeting = window._focusMeetingId && window._focusMeetingId === r.idReunio;
     return `
-      <details class="card md-accordion" ${idx === 0 ? 'open' : ''}>
+      <details class="card md-accordion ${isFocusedMeeting ? 'row-highlight' : ''}" data-meeting-id="${escapeHtml(r.idReunio)}" ${isFocusedMeeting || idx === 0 ? 'open' : ''}>
         <summary class="md-accordion-summary">
           <div class="md-accordion-title">
             <span>${icon('meetings')} ${escapeHtml(formatShortDate_(r.data))} · ${escapeHtml(tVal(r.tipus))}</span>
@@ -385,6 +392,27 @@ function renderMeetings_(res) {
       <button type="button" role="tab" aria-selected="${tab === 'DOCS'}" class="pill-btn ${tab === 'DOCS' ? 'active' : ''}" onclick="switchMeetingsTab('DOCS')">${escapeHtml(t('tabDocsDrive'))}</button>
     </div>
     <div role="tabpanel">${tabHtml}</div>`;
+
+  if (window._focusMeetingId) {
+    const targetMeeting = document.querySelector(`details[data-meeting-id="${CSS.escape(window._focusMeetingId)}"]`);
+    if (targetMeeting) {
+      targetMeeting.open = true;
+      setTimeout(() => targetMeeting.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+    }
+    window._focusMeetingId = null;
+  }
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
+}
+
+function focusMeeting(idReunio) {
+  const reunions = (window.STATE.cache.meetings && window.STATE.cache.meetings.reunions) || [];
+  const r = reunions.find(x => x.idReunio === idReunio);
+  if (r) {
+    const isActa = (r.estat === 'Acta_Esborrany' || r.estat === 'Acta_Aprovada' || r.estat === 'Tancada');
+    window._mtTab = isActa ? 'ACTES' : 'CONVOCATORIES';
+  }
+  window._focusMeetingId = idReunio;
+  navigate('meetings');
 }
 
 function printActa(idReunio) {
@@ -924,7 +952,6 @@ async function runGenerateConvocatoria(btn, idReunio) {
     const res = await callApi('generateConvocatoriaFromMeeting', window.STATE.token, idReunio);
     showToast(t('convCreated'), 'ok');
     if (res && res.url) {
-      window.open(res.url, '_blank');
       openGeneratedDocModal(t('convCreated'), res.url, res.name);
     }
     invalidateMeetingsCache_();
@@ -1031,7 +1058,6 @@ async function submitTransferActa(idReunio) {
     closeModal();
     showToast(t('actaCreated'), 'ok');
     if (res && res.url) {
-      window.open(res.url, '_blank');
       openGeneratedDocModal(t('actaCreated'), res.url, res.name);
     }
     window._mtTab = 'ACTES';

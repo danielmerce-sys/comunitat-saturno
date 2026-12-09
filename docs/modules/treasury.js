@@ -270,6 +270,7 @@ function renderTreasury_(res) {
     <div class="card"><h3 style="margin-top:0;">${t('taxesBankDocs')}</h3><div class="doc-list" style="margin-bottom:0;">${res.taxesFiles.concat(res.bancoFiles).map(f => `<a class="doc-link" href="${f.url}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div></div>`;
 
   if (window._trSearch) updateTreasuryMovsTable_();
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function toggleTreasuryCatFilter_(cat) {
@@ -303,9 +304,22 @@ function loadMoreTreasuryMovs() {
   updateTreasuryMovsTable_();
 }
 
+function clearAllTreasuryFilters() {
+  window._trSearch = '';
+  window._trCatFilter = null;
+  window._trMonth = null;
+  window._trFilter = 'ALL';
+  window._trLimit = 80;
+  renderTreasury_(window.STATE.cache.treasury);
+}
+
 function buildTreasuryMovsTableHtml_(list, isBoard, cats) {
   if (!list || list.length === 0) {
-    return `<div class="empty-state">${escapeHtml(t('noMovementsMatch'))}</div>`;
+    const hasFilters = Boolean(window._trSearch || window._trCatFilter || window._trMonth || (window._trFilter && window._trFilter !== 'ALL'));
+    return `<div class="empty-state">
+      <div>${escapeHtml(t('noMovementsMatch'))}</div>
+      ${hasFilters ? `<button type="button" class="btn btn-sm" style="margin-top:10px;" onclick="clearAllTreasuryFilters()">${escapeHtml(t('clearAllFilters'))}</button>` : ''}
+    </div>`;
   }
   const limit = window._trLimit || 80;
   const visible = list.slice(0, limit);
@@ -367,6 +381,7 @@ function updateTreasuryMovsTable_() {
   const cnt = document.getElementById('tr-movs-count');
   if (cnt) cnt.textContent = String(filtered.length);
   if (wrap) wrap.innerHTML = buildTreasuryMovsTableHtml_(filtered, res.isBoard, cats);
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 async function quickUpdateMovement(idHash, newCat, newStat) {
@@ -492,7 +507,7 @@ function renderQuotasTab_(res, subTabsHtml) {
                   const cls = v ? 'badge-ok' : 'badge-warn';
                   const txt = v ? (isNaN(Number(v)) ? v : `${v} €`) : '—';
                   return res.isBoard
-                    ? `<td data-label="${escapeHtml(d.label)}"><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" data-yr="${escapeHtml(yr)}" data-row="${q.rowNumber}" data-col="${d.col}" data-pis="${escapeHtml(pisLabel)}" data-label="${escapeHtml(d.label)}" data-val="${escapeHtml(v)}" onclick="modalEditQuota_(this.dataset.yr, Number(this.dataset.row), Number(this.dataset.col), this.dataset.pis, this.dataset.label, this.dataset.val)">${escapeHtml(txt)}</button></td>`
+                    ? `<td data-label="${escapeHtml(d.label)}"><button type="button" class="btn btn-sm btn-quota-cell ${v ? '' : 'badge-warn'}" data-yr="${escapeHtml(yr)}" data-row="${q.rowNumber}" data-col="${d.col}" data-pis="${escapeHtml(pisLabel)}" data-label="${escapeHtml(d.label)}" data-val="${escapeHtml(v)}" onclick="modalEditQuota_(this.dataset.yr, Number(this.dataset.row), Number(this.dataset.col), this.dataset.pis, this.dataset.label, this.dataset.val)">${escapeHtml(txt)}</button></td>`
                     : `<td data-label="${escapeHtml(d.label)}"><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
                 }).join('')}
                 <td data-label="Total"><strong>${escapeHtml(q.total || '0')} €</strong></td>
@@ -503,6 +518,7 @@ function renderQuotasTab_(res, subTabsHtml) {
         </div>
       </div>
     `}`;
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function modalEditQuota_(yr, rowNumber, colIndex, pis, label, currentVal) {
@@ -736,6 +752,7 @@ function renderDerramesTab_(res, subTabsHtml) {
         </div>
       </div>
     `}`;
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function modalEditDerrama_(idDerrama) {

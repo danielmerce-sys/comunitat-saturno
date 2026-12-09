@@ -60,12 +60,12 @@ function renderServices_(res) {
         : `<button type="button" class="btn btn-sm btn-icon" data-sec="${escapeHtml(sec)}" onclick="modalEditService(null, this.dataset.sec)" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>`;
       return `
       <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
-        <td style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(labelMap[c.clau] || c.clau)}</td>
-        <td>${renderConfigVal(c)}</td>
-        <td style="color:var(--muted);font-size:12px;">${escapeHtml(c.notes)}</td>
-        ${res.isBoard ? `<td style="text-align:right;white-space:nowrap;">
-          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
-          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
+        <td data-label="${escapeHtml(t('colTitle'))}" style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(labelMap[c.clau] || c.clau)}</td>
+        <td data-label="${escapeHtml(t('detailLabel'))}">${renderConfigVal(c)}</td>
+        <td data-label="${escapeHtml(t('colNotes'))}" style="color:var(--muted);font-size:12px;">${escapeHtml(c.notes)}</td>
+        ${res.isBoard ? `<td data-label="" style="text-align:right;white-space:nowrap;">
+          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="${escapeHtml(t('moveUp'))}">${icon('chevron-up')}</button>
+          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="${escapeHtml(t('moveDown'))}">${icon('chevron-down')}</button>
           ${editBtn}
         </td>` : ''}
       </tr>`;
@@ -103,6 +103,17 @@ function renderServices_(res) {
     const extraDocs = isIns && (res.assegurancaFiles || []).some(f => !f.isFolder) ? `
       <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
       <div class="doc-list" style="margin-bottom:0;">${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>` : '';
+    const boardToolbar = res.isBoard ? `
+      <div class="md-accordion-toolbar">
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceSection(this, -1)" aria-label="${escapeHtml(t('moveUp'))}">${icon('chevron-up')}</button>
+          <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceSection(this, 1)" aria-label="${escapeHtml(t('moveDown'))}">${icon('chevron-down')}</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-sm" data-sec="${escapeHtml(sec)}" onclick="modalEditService(null, this.dataset.sec)">${icon('plus')} ${t('addField')}</button>
+          <button type="button" class="btn btn-sm btn-icon" data-sec="${escapeHtml(sec)}" onclick="deleteServiceSection(this.dataset.sec)" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>
+        </div>
+      </div>` : '';
     return {
       key: cardKey,
       html: `
@@ -110,13 +121,12 @@ function renderServices_(res) {
           <summary class="md-accordion-summary">
             <span class="md-accordion-title">${dragHandle}${secIcon(sec)} ${escapeHtml(secTitle(sec))}</span>
             <span class="md-accordion-right">
-              ${res.isBoard ? `<button type="button" class="btn btn-sm" data-sec="${escapeHtml(sec)}" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, this.dataset.sec)">${icon('plus')} ${t('addField')}</button>` : ''}
-              ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" data-sec="${escapeHtml(sec)}" onclick="event.preventDefault(); event.stopPropagation(); deleteServiceSection(this.dataset.sec)" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
               <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
             </span>
           </summary>
           <div class="md-accordion-body">
-            <div class="table-wrap"><table class="kv-table"><tbody>${renderConfigList(sec)}</tbody></table></div>
+            ${boardToolbar}
+            <div class="table-wrap"><table class="kv-table mobile-cards"><tbody>${renderConfigList(sec)}</tbody></table></div>
             ${extraDocs}
           </div>
         </details>`
@@ -145,10 +155,15 @@ function renderServices_(res) {
     </div>
     <div id="services-list">${serviceCards.map(c => c.html).join('')}</div>`;
 
-  if (res.isBoard) initServicesDragDrop_();
+  if (res.isBoard) {
+    updateServiceSectionArrows_();
+    initServicesDragDrop_();
+  }
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function persistServicesOrder_() {
+  updateServiceSectionArrows_();
   const list = document.getElementById('services-list');
   if (!list) return;
   const cardOrder = Array.from(list.querySelectorAll('.md-accordion')).map(el => el.getAttribute('data-srv-key')).filter(Boolean);
@@ -158,17 +173,42 @@ function persistServicesOrder_() {
     window.STATE.cache.services.order = order;
     saveDataCache_();
   }
-  callApi('saveServicesOrder', window.STATE.token, order).catch(() => {});
+  callApi('saveServicesOrder', window.STATE.token, order).catch(err => onGasError(err));
+}
+
+function updateServiceSectionArrows_() {
+  const list = document.getElementById('services-list');
+  if (!list) return;
+  const cards = Array.from(list.querySelectorAll('.md-accordion[data-srv-key]'));
+  cards.forEach((card, i) => {
+    const btns = card.querySelectorAll('.md-accordion-toolbar button[onclick*="moveServiceSection"]');
+    if (btns[0]) btns[0].disabled = (i === 0);
+    if (btns[1]) btns[1].disabled = (i === cards.length - 1);
+  });
+}
+
+function moveServiceSection(btn, dir) {
+  const card = btn && btn.closest ? btn.closest('.md-accordion[data-srv-key]') : null;
+  const list = document.getElementById('services-list');
+  if (!card || !list) return;
+  if (dir < 0 && card.previousElementSibling) {
+    list.insertBefore(card, card.previousElementSibling);
+  } else if (dir > 0 && card.nextElementSibling) {
+    list.insertBefore(card.nextElementSibling, card);
+  } else {
+    return;
+  }
+  updateServiceSectionArrows_();
+  persistServicesOrder_();
 }
 
 function updateServiceFieldArrows_(tbody) {
   if (!tbody) return;
   const rows = Array.from(tbody.querySelectorAll('tr[data-field-key]'));
   rows.forEach((tr, i) => {
-    const up = tr.querySelector('button[aria-label="↑"]');
-    const down = tr.querySelector('button[aria-label="↓"]');
-    if (up) up.disabled = (i === 0);
-    if (down) down.disabled = (i === rows.length - 1);
+    const btns = tr.querySelectorAll('button[onclick*="moveServiceField"]');
+    if (btns[0]) btns[0].disabled = (i === 0);
+    if (btns[1]) btns[1].disabled = (i === rows.length - 1);
   });
 }
 

@@ -32,6 +32,7 @@ function renderAdmin_(res) {
       return `<tr><td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(o.pis)}</strong></td><td data-label="${escapeHtml(t('name'))}">${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td data-label="${escapeHtml(t('email'))}">${escapeHtml(o.correu)}</td><td data-label="${escapeHtml(t('phone'))}">${o.telefon ? `<a href="tel:${escapeHtml(o.telefon.replace(/\s+/g, ''))}">${escapeHtml(o.telefon)}</a>` : '—'}</td><td data-label="${escapeHtml(t('residentCol'))}">${rHtml}</td><td data-label="${escapeHtml(t('colRole'))}"><select aria-label="Rol ${escapeHtml(o.pis)}" data-pis="${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value, this.dataset.pis)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td data-label="PIN">${o.hasPin ? icon('check-circle') : '—'}</td><td data-label="${escapeHtml(t('activeUserLabel'))}"><span class="badge ${isAct ? 'badge-ok' : 'badge-danger'}">${escapeHtml(tVal(isAct ? 'Sí' : 'No'))}</span></td><td data-label="" style="white-space:nowrap;display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditOwner(${o.rowNumber})" aria-label="${escapeHtml(t('editOwnerTitle'))}">${icon('edit')}</button><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">${icon('lock')} ${t('setPinBtn')}</button></td></tr>`;
     }).join('')}
     </tbody></table></div></div>`;
+  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function modalEditOwner(rowNumber) {
@@ -44,7 +45,7 @@ function modalEditOwner(rowNumber) {
     <form onsubmit="event.preventDefault(); submitEditOwner(${rowNumber});">
       <label for="m-adm-email">${escapeHtml(t('email'))}</label><input id="m-adm-email" type="email" value="${escapeHtml(o.correu || '')}">
       <label for="m-adm-tel">${escapeHtml(t('phone'))}</label><input id="m-adm-tel" type="tel" value="${escapeHtml(o.telefon || '')}">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div class="fitxa-grid">
         <div>
           <label for="m-adm-rol">${escapeHtml(t('colRole'))}</label>
           <select id="m-adm-rol">
@@ -63,11 +64,11 @@ function modalEditOwner(rowNumber) {
       </div>
       <div style="border-top:1px solid var(--border);margin:6px 0 12px;padding-top:12px;">
         <div style="font-weight:700;font-size:13px;margin-bottom:8px;">${escapeHtml(t('residentTitle'))}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="fitxa-grid">
           <div><label for="m-adm-res-nom">${escapeHtml(t('name'))}</label><input id="m-adm-res-nom" value="${escapeHtml(r.nom || '')}"></div>
           <div><label for="m-adm-res-cog">${escapeHtml(t('surname'))}</label><input id="m-adm-res-cog" value="${escapeHtml(r.cognoms || '')}"></div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="fitxa-grid">
           <div><label for="m-adm-res-tel">${escapeHtml(t('phone'))}</label><input id="m-adm-res-tel" type="tel" value="${escapeHtml(r.telefon || '')}"></div>
           <div><label for="m-adm-res-email">${escapeHtml(t('email'))}</label><input id="m-adm-res-email" type="email" value="${escapeHtml(r.correu || '')}"></div>
         </div>
