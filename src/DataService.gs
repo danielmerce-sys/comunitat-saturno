@@ -176,9 +176,37 @@ function getPendingTopicsList_(ctx) {
   return list;
 }
 
+function computeLatestYearSummary_(ctx) {
+  const vals = getBankMovementsRaw_(ctx).filter(r => r[0]);
+  let latestYear = '';
+  const parsed = vals.map(r => {
+    const ms = parseBankDateMs_(r[1]);
+    const y = ms > 0 ? String(new Date(ms).getFullYear()) : '';
+    if (y && (!latestYear || y > latestYear)) latestYear = y;
+    return { y, amt: Number(r[3]) || 0 };
+  });
+  let incomes = 0;
+  let expenses = 0;
+  parsed.forEach(m => {
+    if (!latestYear || m.y === latestYear) {
+      if (m.amt >= 0) incomes += m.amt;
+      else expenses += Math.abs(m.amt);
+    }
+  });
+  incomes = Math.round(incomes * 100) / 100;
+  expenses = Math.round(expenses * 100) / 100;
+  return {
+    year: latestYear,
+    incomes,
+    expenses,
+    surplus: Math.round((incomes - expenses) * 100) / 100
+  };
+}
+
 function getDashboardData(token, ctx) {
   const session = getSession_(token);
   const bank = getLatestBankBalance_(ctx);
+  const yearSummary = computeLatestYearSummary_(ctx);
   const topics = getPendingTopicsList_(ctx).filter(t => t.estat !== 'Resolt');
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
   const reunions = getStructuredReunions_(ctx);
@@ -194,6 +222,7 @@ function getDashboardData(token, ctx) {
     ok: true,
     session,
     bank,
+    yearSummary,
     openTopicsCount: topics.length,
     topics: topics.slice(0, 5),
     comunicats: comunicats.slice(0, 5),

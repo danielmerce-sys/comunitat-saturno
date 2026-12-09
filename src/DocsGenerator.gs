@@ -185,16 +185,9 @@ function createActaDoc(token, payload) {
 
 function evaluatePisDebt_(quotaRowMonths, derramesList, pis, curQuarterIdx) {
   const targetPis = formatPisCell_(pis).toLowerCase();
-  let pendingQuarters = 0;
-  if (Array.isArray(quotaRowMonths)) {
-    const maxQ = Math.max(0, Math.min(3, Number(curQuarterIdx) || 0));
-    for (let q = 0; q <= maxQ; q++) {
-      const m0 = String(quotaRowMonths[q * 3] !== undefined && quotaRowMonths[q * 3] !== null ? quotaRowMonths[q * 3] : '').trim();
-      const m1 = String(quotaRowMonths[q * 3 + 1] !== undefined && quotaRowMonths[q * 3 + 1] !== null ? quotaRowMonths[q * 3 + 1] : '').trim();
-      const m2 = String(quotaRowMonths[q * 3 + 2] !== undefined && quotaRowMonths[q * 3 + 2] !== null ? quotaRowMonths[q * 3 + 2] : '').trim();
-      if (!m0 && !m1 && !m2) pendingQuarters++;
-    }
-  }
+  const pendingQuarters = Array.isArray(quotaRowMonths)
+    ? computeQuartersStatus_(quotaRowMonths, curQuarterIdx).unpaidToDate
+    : 0;
 
   let pendingDerrames = 0;
   (derramesList || []).forEach(d => {

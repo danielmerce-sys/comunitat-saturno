@@ -14,22 +14,26 @@ function renderDashboard_(res) {
   const wk = window.STATE.cache.works || {};
   const sv = window.STATE.cache.services || {};
 
-  // Càlcul econòmic de l'any més recent disponible
-  const movs = tr.movements || [];
-  let curYear = '';
-  movs.forEach(m => {
-    const p = parseDateDMY_(m.data);
-    if (p && p.y && (!curYear || p.y > curYear)) curYear = p.y;
-  });
-  let yIn = 0, yOut = 0;
-  movs.forEach(m => {
-    const p = parseDateDMY_(m.data);
-    if (!curYear || (p && p.y === curYear)) {
-      const v = Number(m.import) || 0;
-      if (v >= 0) yIn += v; else yOut += Math.abs(v);
-    }
-  });
-  const ySup = yIn - yOut;
+  // Càlcul econòmic de l'any més recent disponible (prioritzant el resum del backend)
+  let curYear = (res.yearSummary && res.yearSummary.year) || '';
+  let yIn = res.yearSummary ? (Number(res.yearSummary.incomes) || 0) : 0;
+  let yOut = res.yearSummary ? (Number(res.yearSummary.expenses) || 0) : 0;
+  let ySup = res.yearSummary ? (Number(res.yearSummary.surplus) || 0) : 0;
+  if (!res.yearSummary) {
+    const movs = tr.movements || [];
+    movs.forEach(m => {
+      const p = parseDateDMY_(m.data);
+      if (p && p.y && (!curYear || p.y > curYear)) curYear = p.y;
+    });
+    movs.forEach(m => {
+      const p = parseDateDMY_(m.data);
+      if (!curYear || (p && p.y === curYear)) {
+        const v = Number(m.import) || 0;
+        if (v >= 0) yIn += v; else yOut += Math.abs(v);
+      }
+    });
+    ySup = yIn - yOut;
+  }
 
   // Última convocatòria i acta (prioritzant data YYYY-MM-DD i excloent annexos)
   const pickLatestDoc = (arr) => {
@@ -74,7 +78,9 @@ function renderDashboard_(res) {
   visibleDerrames.forEach(d => {
     const myPay = (d.pagaments || []).find(p => formatPis_(p.pis).toLowerCase() === myPisDash);
     if (myPay && (myPay.estat === 'Pendent' || myPay.estat === 'Parcial')) {
-      const rest = Math.max(0, (myPay.importAssignat || 0) - (myPay.importPagat || 0));
+      const rest = myPay.importPendent !== undefined
+        ? Number(myPay.importPendent) || 0
+        : Math.max(0, (myPay.importAssignat || 0) - (myPay.importPagat || 0));
       const dueTxt = d.dataLimit ? ` · ${t('derramaDueDate')}: ${formatDateShort_(d.dataLimit)}` : '';
       const statusTag = d.estat === 'Planificada' ? ` (${t('derramaPlannedNotice')})` : '';
       alerts.push(`<a class="alert-item" href="#" onclick="event.preventDefault(); window._trTab='DERRAMES'; window._trDerramaId='${escapeHtml(d.idDerrama)}'; navigate('treasury');"><span class="alert-item-left"><span class="alert-item-icon">${icon('alert')}</span><span><strong>${escapeHtml(d.titol)}</strong>${escapeHtml(statusTag)}: <strong>${escapeHtml(formatEur(rest))}</strong>${escapeHtml(dueTxt)}</span></span><span class="alert-item-chevron">${icon('chevron-right')}</span></a>`);
@@ -147,9 +153,13 @@ function renderDashboard_(res) {
               const cq = window.STATE.cache.currentQuotas || { year: tr.quotaYear, quotas: tr.quotas };
               const myQuota = (cq.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === myPis);
               if (!myQuota) return '';
-              const curQ = Math.floor(new Date().getMonth() / 3);
-              const qIdxs = [0, 3, 6, 9].slice(0, curQ + 1);
-              const unpaid = qIdxs.filter(i => ![0, 1, 2].some(off => myQuota.months[i + off] && myQuota.months[i + off].val !== '')).length;
+              const unpaid = typeof myQuota.unpaidToDate === 'number'
+                ? myQuota.unpaidToDate
+                : (() => {
+                    const curQ = Math.floor(new Date().getMonth() / 3);
+                    const qIdxs = [0, 3, 6, 9].slice(0, curQ + 1);
+                    return qIdxs.filter(i => ![0, 1, 2].some(off => myQuota.months[i + off] && myQuota.months[i + off].val !== '')).length;
+                  })();
               return unpaid === 0
                 ? `<span class="badge badge-ok">${icon('check-circle')} ${escapeHtml(t('flatUpToDate'))} (20${escapeHtml(cq.year || getCurrentYearSuffix_())})</span>`
                 : `<span class="badge badge-warn">${icon('alert-circle')} ${unpaid} ${escapeHtml(t('flatPendingQuotas'))}</span>`;

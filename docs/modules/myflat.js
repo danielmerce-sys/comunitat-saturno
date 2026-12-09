@@ -35,11 +35,16 @@ function renderMyFlat_(res) {
           <span class="badge badge-ok">Total: ${escapeHtml(myQuota.total || '0')} €</span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;">
-          ${qDefs.map(d => {
-            const firstNonEmpty = [0, 1, 2].map(off => myQuota.months[d.idx + off]).find(m => m && m.val !== '');
-            const v = firstNonEmpty ? firstNonEmpty.val : '';
+          ${(Array.isArray(myQuota.quarters) && myQuota.quarters.length === 4
+            ? myQuota.quarters
+            : qDefs.map(d => {
+                const firstNonEmpty = [0, 1, 2].map(off => myQuota.months[d.idx + off]).find(m => m && m.val !== '');
+                return { label: d.label, val: firstNonEmpty ? firstNonEmpty.val : '' };
+              })
+          ).map(q => {
+            const v = q.val || '';
             return `<div style="padding:10px;border-radius:10px;background:var(--surface-low);border:1px solid var(--border);text-align:center;">
-              <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">${d.label}</div>
+              <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">${escapeHtml(q.label)}</div>
               <span class="badge ${v ? 'badge-ok' : 'badge-warn'}">${v ? (isNaN(Number(v)) ? escapeHtml(v) : escapeHtml(v + ' €')) : escapeHtml(t('pendingLabel'))}</span>
             </div>`;
           }).join('')}

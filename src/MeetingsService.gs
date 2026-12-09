@@ -155,6 +155,21 @@ function getStructuredReunions_(ctx) {
   return finalResult;
 }
 
+function computeGlobalCompliance_(reunions) {
+  let total = 0;
+  let done = 0;
+  (reunions || []).forEach(r => {
+    if (r.estat !== 'Acta_Aprovada' && r.estat !== 'Tancada') return;
+    (r.punts || []).forEach(p => {
+      if (p.decisio === 'Aprovat' && p.requereixActuacio) {
+        total++;
+        if (p.estatExecucio === 'Fet') done++;
+      }
+    });
+  });
+  return { total, done, pct: total > 0 ? Math.round((done / total) * 100) : 0 };
+}
+
 function getMeetingsData(token, ctx) {
   const session = getSession_(token);
   const convFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.CONVOCATORIES_ACTES, 0)
@@ -162,6 +177,7 @@ function getMeetingsData(token, ctx) {
   const comunicats = listFolderFiles_(CONFIG.DRIVE_FOLDERS.COMUNICATS, 0);
   const topics = getPendingTopicsList_(ctx);
   const reunions = getStructuredReunions_(ctx);
+  const globalCompliance = computeGlobalCompliance_(reunions);
   const documents = getEntityDocumentsList_(ctx);
 
   let works = [];
@@ -193,6 +209,7 @@ function getMeetingsData(token, ctx) {
     ok: true,
     isBoard: session.isBoard,
     hasCustomOrder,
+    globalCompliance,
     convocatories: convFiles.filter(f => f.name.toLowerCase().includes('convocat')).sort(sortDescByName),
     actes: convFiles.filter(f => f.name.toLowerCase().includes('acta')).sort(sortDescByName),
     altresDocs: convFiles.filter(f => !f.name.toLowerCase().includes('convocat') && !f.name.toLowerCase().includes('acta')).concat(reglamentFiles),

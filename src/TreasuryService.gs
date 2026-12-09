@@ -2,6 +2,29 @@
  * Mòdul 3: Tresoreria, Quotes i Derrames.
  */
 
+function computeQuartersStatus_(monthsOrVals, curQuarterIdx) {
+  const getVal = (idx) => {
+    const item = Array.isArray(monthsOrVals) ? monthsOrVals[idx] : null;
+    const raw = (item && typeof item === 'object') ? item.val : item;
+    return String(raw !== undefined && raw !== null ? raw : '').trim();
+  };
+  const maxQ = curQuarterIdx !== undefined
+    ? Math.max(0, Math.min(3, Number(curQuarterIdx) || 0))
+    : Math.floor(((new Date()).getMonth()) / 3);
+  const quarters = [];
+  let paidCount = 0;
+  let unpaidToDate = 0;
+  for (let q = 0; q < 4; q++) {
+    const vals = [0, 1, 2].map(off => getVal(q * 3 + off));
+    const firstNonEmpty = vals.find(v => v !== '') || '';
+    const paid = firstNonEmpty !== '';
+    if (paid) paidCount++;
+    else if (q <= maxQ) unpaidToDate++;
+    quarters.push({ label: 'T' + (q + 1), paid, val: firstNonEmpty });
+  }
+  return { quarters, paidCount, unpaidToDate };
+}
+
 // ---------- MÒDUL 3: TRESORERIA ----------
 
 function getTreasuryData(token, yearSuffix, ctx) {
@@ -44,6 +67,13 @@ function getTreasuryData(token, yearSuffix, ctx) {
     .filter(n => /^Ingresos\s+\d{2}$/i.test(n))
     .map(n => n.replace(/^Ingresos\s+/i, '').trim())
     .sort((a, b) => b.localeCompare(a));
+  let curMonthNum = new Date().getMonth() + 1;
+  if (typeof Utilities !== 'undefined' && Utilities.formatDate) {
+    const mStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'M');
+    if (Number(mStr)) curMonthNum = Number(mStr);
+  }
+  const curQuarterIdx = Math.floor((curMonthNum - 1) / 3);
+
   let quotas = [];
   if (ingSheet && ingSheet.getLastRow() >= 3) {
     const ingLastRow = ingSheet.getLastRow();
@@ -53,34 +83,30 @@ function getTreasuryData(token, yearSuffix, ctx) {
     rows.forEach((r, idx) => {
       const pis = formatPisCell_(r[1]);
       if (!pis || pis.toLowerCase().includes('total')) return;
+      const months = headers.slice(3, 15).map((m, mIdx) => ({
+        label: m,
+        colIndex: mIdx + 4,
+        val: r[mIdx + 3] !== undefined && r[mIdx + 3] !== null ? String(r[mIdx + 3]).trim() : ''
+      }));
+      const qStats = computeQuartersStatus_(months, curQuarterIdx);
       quotas.push({
         rowNumber: idx + 3,
         pis,
         nom: String(r[2] || '').trim(),
-        months: headers.slice(3, 15).map((m, mIdx) => ({
-          label: m,
-          colIndex: mIdx + 4,
-          val: r[mIdx + 3] !== undefined && r[mIdx + 3] !== null ? String(r[mIdx + 3]).trim() : ''
-        })),
+        months,
+        quarters: qStats.quarters,
+        paidCount: qStats.paidCount,
+        unpaidToDate: qStats.unpaidToDate,
         total: r[16] !== undefined && r[16] !== null ? String(r[16]).trim() : ''
       });
     });
   }
 
-  const qCheckIndices = [0, 3, 6, 9];
   let totalCollected = 0, paidFlats = 0, pendingQuotas = 0;
   quotas.forEach(q => {
     totalCollected += Number(String(q.total || '0').replace(',', '.')) || 0;
-    let paidCount = 0;
-    qCheckIndices.forEach(idx => {
-      const hasAny = [0, 1, 2].some(offset => {
-        const m = q.months[idx + offset];
-        return m && m.val !== '';
-      });
-      if (hasAny) paidCount++;
-      else pendingQuotas++;
-    });
-    if (paidCount === 4) paidFlats++;
+    if (q.paidCount === 4) paidFlats++;
+    pendingQuotas += (4 - q.paidCount);
   });
   const quotasSummary = {
     totalCollected: Math.round(totalCollected * 100) / 100,
@@ -286,6 +312,7 @@ function getDerramesDataInternal_(ctx) {
         nom: String(r[2] || '').trim(),
         importAssignat: assignat,
         importPagat: pagat,
+        importPendent: Math.max(0, Math.round((assignat - pagat) * 100) / 100),
         dataPagament: formatSheetDate_(r[5]),
         estat,
         idMovimentBanc: String(r[7] || '').trim(),

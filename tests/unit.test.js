@@ -425,3 +425,78 @@ test('saveDerrama updates pending amounts in batch when updatePendingAmounts is 
   assert.equal(pData[1][3], 350); // Pendent updated
   assert.equal(pData[2][3], 300); // Pagat unchanged
 });
+
+test('computeQuartersStatus_ handles payments in any month of a quarter', () => {
+  const months = [
+    { val: '180' }, { val: '' }, { val: '' }, // Q1 paid in Jan
+    { val: '' }, { val: '180' }, { val: '' }, // Q2 paid in May (2nd month)
+    { val: '' }, { val: '' }, { val: '' },    // Q3 unpaid
+    { val: '' }, { val: '' }, { val: '' }     // Q4 unpaid
+  ];
+  const resQ2 = gas.computeQuartersStatus_(months, 1);
+  assert.equal(resQ2.paidCount, 2);
+  assert.equal(resQ2.unpaidToDate, 0);
+  assert.equal(resQ2.quarters[1].paid, true);
+  assert.equal(resQ2.quarters[1].val, '180');
+
+  const resQ3 = gas.computeQuartersStatus_(months, 2);
+  assert.equal(resQ3.unpaidToDate, 1);
+});
+
+test('computeLatestYearSummary_ and computeGlobalCompliance_ compute expected totals', () => {
+  const mockSs = createMockSpreadsheet({
+    Moviments_Banc: [
+      ['ID_Hash', 'Data', 'Concepte', 'Import', 'Saldo'],
+      ['H1', '10/12/2025', 'Old', 500, 500],
+      ['H2', '01/02/2026', 'Quota', 360, 860],
+      ['H3', '05/03/2026', 'Llum', -120.5, 739.5]
+    ]
+  });
+  gas.SpreadsheetApp = { getActiveSpreadsheet: () => mockSs, flush: () => {} };
+  const sum = gas.computeLatestYearSummary_({});
+  assert.equal(sum.year, '2026');
+  assert.equal(sum.incomes, 360);
+  assert.equal(sum.expenses, 120.5);
+  assert.equal(sum.surplus, 239.5);
+
+  const comp = gas.computeGlobalCompliance_([
+    {
+      estat: 'Acta_Aprovada',
+      punts: [
+        { decisio: 'Aprovat', requereixActuacio: true, estatExecucio: 'Fet' },
+        { decisio: 'Aprovat', requereixActuacio: true, estatExecucio: 'No fet' },
+        { decisio: 'No aprovat', requereixActuacio: true, estatExecucio: 'No fet' }
+      ]
+    },
+    {
+      estat: 'Acta_Esborrany',
+      punts: [{ decisio: 'Aprovat', requereixActuacio: true, estatExecucio: 'No fet' }]
+    }
+  ]);
+  assert.equal(comp.total, 2);
+  assert.equal(comp.done, 1);
+  assert.equal(comp.pct, 50);
+});
+
+test('all t() keys used in frontend JS exist in docs/i18n.js', () => {
+  const i18nCode = fs.readFileSync(path.join(__dirname, '..', 'docs', 'i18n.js'), 'utf8');
+  const I18N = new Function(i18nCode + '; return I18N;')();
+  const docsDir = path.join(__dirname, '..', 'docs');
+  const jsFiles = [
+    path.join(docsDir, 'app.js'),
+    ...fs.readdirSync(path.join(docsDir, 'modules')).map(f => path.join(docsDir, 'modules', f))
+  ];
+  const missing = [];
+  for (const file of jsFiles) {
+    const src = fs.readFileSync(file, 'utf8');
+    const re = /\bt\(\s*'([A-Za-z0-9_]+)'\s*\)/g;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      const key = m[1];
+      if (!(key in I18N.ca) || !(key in I18N.es)) {
+        missing.push(`${path.basename(file)}:${key}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});

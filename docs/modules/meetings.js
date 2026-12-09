@@ -145,17 +145,23 @@ function renderMeetings_(res) {
   const actesList = reunions.filter(r => r.estat === 'Acta_Esborrany' || r.estat === 'Acta_Aprovada' || r.estat === 'Tancada');
   const openTopicsCount = (res.topics || []).filter(tp => tp.estat === 'Obert').length;
 
-  const approvedActas = reunions.filter(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada');
-  let gTotal = 0, gFets = 0;
-  approvedActas.forEach(r => {
-    (r.punts || []).forEach(p => {
-      if (p.decisio === 'Aprovat' && p.requereixActuacio) {
-        gTotal++;
-        if (p.estatExecucio === 'Fet') gFets++;
-      }
+  let gTotal = 0, gFets = 0, gPct = 0;
+  if (res.globalCompliance) {
+    gTotal = res.globalCompliance.total || 0;
+    gFets = res.globalCompliance.done || 0;
+    gPct = res.globalCompliance.pct || 0;
+  } else {
+    const approvedActas = reunions.filter(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada');
+    approvedActas.forEach(r => {
+      (r.punts || []).forEach(p => {
+        if (p.decisio === 'Aprovat' && p.requereixActuacio) {
+          gTotal++;
+          if (p.estatExecucio === 'Fet') gFets++;
+        }
+      });
     });
-  });
-  const gPct = gTotal > 0 ? Math.round((gFets / gTotal) * 100) : 0;
+    gPct = gTotal > 0 ? Math.round((gFets / gTotal) * 100) : 0;
+  }
 
   const renderMeetingCard = (r, idx, listLen, applyPointFilter) => {
     const allPunts = r.punts || [];
@@ -1097,6 +1103,7 @@ async function togglePointDone(btn, idPunt, nextStatus) {
       });
       recalcMeetingStats_(r);
     });
+    delete mt.globalCompliance;
     saveDataCache_();
     delete window.STATE.cache.dashboard;
     renderMeetings_(mt);
