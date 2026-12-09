@@ -52,11 +52,13 @@ function icon(name, cls = '') {
 function formatShortDate_(val) {
   if (!val) return '';
   const s = String(val).trim();
-  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
-  const dmy = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-  if (dmy) return s;
-  const d = new Date(s);
+  if (isBogusEpochDate_(s)) return '';
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+  if (iso) return `${String(iso[3]).padStart(2, '0')}/${String(iso[2]).padStart(2, '0')}/${iso[1]}`;
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+\d{1,2}:\d{2}.*)?$/);
+  if (dmy) return `${String(dmy[1]).padStart(2, '0')}/${String(dmy[2]).padStart(2, '0')}/${dmy[3]}`;
+  const cleaned = s.replace(/\s*\([^)]*\)\s*$/, '');
+  const d = new Date(cleaned);
   if (!isNaN(d.getTime())) {
     const dd = String(d.getDate()).padStart(2, '0');
     const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -231,6 +233,7 @@ function isBogusEpochDate_(val) {
 function linkifyPhonesHtml_(val, withIcon = false) {
   const s = String(val || '').trim();
   if (!s || isBogusEpochDate_(s)) return '';
+  if (/(?:GMT|UTC)[+-]\d{4}/i.test(s)) return escapeHtml(formatShortDate_(s));
   const re = /(?:\+?\d[\d\s().-]{6,}\d)/g;
   let out = '';
   let lastIdx = 0;
@@ -238,9 +241,10 @@ function linkifyPhonesHtml_(val, withIcon = false) {
   while ((match = re.exec(s)) !== null) {
     const raw = match[0];
     const trimmed = raw.trim();
+    const nextChar = s.charAt(match.index + raw.length);
     const isDateLike = /^\d{1,2}[-.]\d{1,2}[-.]\d{2,4}$/.test(trimmed) || /^\d{4}[-.]\d{1,2}[-.]\d{1,2}$/.test(trimmed);
     const digits = trimmed.replace(/\D/g, '');
-    if (isDateLike || digits.length < 7 || digits.length > 15) continue;
+    if (nextChar === ':' || isDateLike || digits.length < 7 || digits.length > 15) continue;
     out += escapeHtml(s.slice(lastIdx, match.index));
     const telHref = (trimmed.startsWith('+') ? '+' : '') + digits;
     out += `<a href="tel:${escapeHtml(telHref)}">${withIcon ? icon('phone') + ' ' : ''}${escapeHtml(trimmed)}</a>`;

@@ -34,8 +34,15 @@ function renderServices_(res) {
     const norm = String(clau || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     return /telefon|mobil|movil|whatsapp|\btel\b/.test(norm);
   };
+  const isDateKey = (clau) => {
+    const norm = String(clau || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return /^data\b|\bfecha\b|renovaci/.test(norm);
+  };
   const renderConfigVal = (c) => {
     if (!c.valor || isBogusEpochDate_(c.valor)) return '<span style="color:var(--muted);">—</span>';
+    if (isDateKey(c.clau) || /(?:GMT|UTC)[+-]\d{4}/i.test(String(c.valor)) || /^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(String(c.valor).trim())) {
+      return escapeHtml(formatShortDate_(c.valor));
+    }
     const linked = linkifyPhonesHtml_(c.valor, isPhoneKey(c.clau));
     return linked || '<span style="color:var(--muted);">—</span>';
   };

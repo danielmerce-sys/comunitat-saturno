@@ -12,12 +12,12 @@ async function loadTreasury(yr) {
 
 function parseDateDMY_(str) {
   const s = String(str || '').trim();
-  if (!s) return null;
-  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (!s || (typeof isBogusEpochDate_ === 'function' && isBogusEpochDate_(s))) return null;
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
   if (dmy) return { y: dmy[3], m: Number(dmy[2]), d: Number(dmy[1]) };
   const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
   if (iso) return { y: iso[1], m: Number(iso[2]), d: Number(iso[3]) };
-  const dt = new Date(s);
+  const dt = new Date(s.replace(/\s*\([^)]*\)\s*$/, ''));
   if (!isNaN(dt.getTime())) {
     return { y: String(dt.getFullYear()), m: dt.getMonth() + 1, d: dt.getDate() };
   }
