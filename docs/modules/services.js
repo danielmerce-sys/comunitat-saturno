@@ -30,12 +30,14 @@ function renderServices_(res) {
     Frequencia: 'Freqüència i dia habitual',
     Telefon: 'Telèfon de contacte'
   };
+  const isPhoneKey = (clau) => {
+    const norm = String(clau || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return /telefon|mobil|movil|whatsapp|\btel\b/.test(norm);
+  };
   const renderConfigVal = (c) => {
-    if (!c.valor) return '<span style="color:var(--muted);">—</span>';
-    if (String(c.clau || '').toLowerCase().includes('telefon')) {
-      return `<a href="tel:${escapeHtml(String(c.valor).replace(/\s+/g, ''))}">${icon('phone')} ${escapeHtml(c.valor)}</a>`;
-    }
-    return escapeHtml(c.valor);
+    if (!c.valor || isBogusEpochDate_(c.valor)) return '<span style="color:var(--muted);">—</span>';
+    const linked = linkifyPhonesHtml_(c.valor, isPhoneKey(c.clau));
+    return linked || '<span style="color:var(--muted);">—</span>';
   };
   const savedOrder = Array.isArray(res.order) ? res.order : [];
   const allItems = (res.configItems || []).slice();
@@ -62,7 +64,7 @@ function renderServices_(res) {
       <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
         <td data-label="${escapeHtml(t('colTitle'))}" style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(labelMap[c.clau] || c.clau)}</td>
         <td data-label="${escapeHtml(t('detailLabel'))}">${renderConfigVal(c)}</td>
-        <td data-label="${escapeHtml(t('colNotes'))}" style="color:var(--muted);font-size:12px;">${escapeHtml(c.notes)}</td>
+        <td data-label="${escapeHtml(t('colNotes'))}" style="color:var(--muted);font-size:12px;">${linkifyPhonesHtml_(c.notes, false)}</td>
         ${res.isBoard ? `<td data-label="" style="text-align:right;white-space:nowrap;">
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="${escapeHtml(t('moveUp'))}">${icon('chevron-up')}</button>
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="${escapeHtml(t('moveDown'))}">${icon('chevron-down')}</button>

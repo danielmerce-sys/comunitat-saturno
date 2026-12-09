@@ -90,14 +90,14 @@ function getServicesData(token) {
   const servSheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
   let configItems = [];
   if (servSheet && servSheet.getLastRow() >= 2) {
-    const vals = servSheet.getRange(2, 1, servSheet.getLastRow() - 1, 4).getValues();
+    const vals = servSheet.getRange(2, 1, servSheet.getLastRow() - 1, 4).getDisplayValues();
     configItems = vals
       .map((r, i) => ({
         rowNumber: i + 2,
         seccio: String(r[0] || '').trim(),
         clau: String(r[1] || '').trim(),
-        valor: String(r[2] || ''),
-        notes: String(r[3] || '')
+        valor: String(r[2] || '').trim(),
+        notes: String(r[3] || '').trim()
       }))
       .filter(c => c.seccio || c.clau);
   }

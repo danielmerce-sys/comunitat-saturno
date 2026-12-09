@@ -231,14 +231,17 @@ function renderDashboard_(res) {
     ${(() => {
       const items = sv.configItems || [];
       const findVal = (secRe, keyRe) => {
-        const it = items.find(c => secRe.test(c.seccio || '') && keyRe.test(c.clau || ''));
-        return it ? String(it.valor || '').trim() : '';
+        const it = items.find(c => secRe.test(c.seccio || '') && keyRe.test(String(c.clau || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
+        const v = it ? String(it.valor || '').trim() : '';
+        return isBogusEpochDate_(v) ? '' : v;
       };
       const insComp = findVal(/asseguran/i, /companyia/i);
-      const insTel = findVal(/asseguran/i, /tel/i);
+      const insTel = findVal(/asseguran/i, /tel|mobil|movil/i);
       const cleanEmp = findVal(/neteja/i, /empresa/i);
-      const cleanTel = findVal(/neteja/i, /tel/i);
-      if (!insComp && !insTel && !cleanEmp && !cleanTel) return '';
+      const cleanTel = findVal(/neteja/i, /tel|mobil|movil/i);
+      const insTelHtml = linkifyPhonesHtml_(insTel, false);
+      const cleanTelHtml = linkifyPhonesHtml_(cleanTel, false);
+      if (!insComp && !insTelHtml && !cleanEmp && !cleanTelHtml) return '';
       return `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
@@ -246,8 +249,8 @@ function renderDashboard_(res) {
             <button type="button" class="btn btn-sm" onclick="navigate('services')">${escapeHtml(t('viewServicesBtn'))}</button>
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
-            ${(insComp || insTel) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('insuranceTitle'))}</div><div><strong>${escapeHtml(insComp || '—')}</strong>${insTel ? ` · <a href="tel:${escapeHtml(insTel)}">${escapeHtml(insTel)}</a>` : ''}</div></div>` : ''}
-            ${(cleanEmp || cleanTel) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('cleaningTitle'))}</div><div><strong>${escapeHtml(cleanEmp || '—')}</strong>${cleanTel ? ` · <a href="tel:${escapeHtml(cleanTel)}">${escapeHtml(cleanTel)}</a>` : ''}</div></div>` : ''}
+            ${(insComp || insTelHtml) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('insuranceTitle'))}</div><div><strong>${escapeHtml(insComp || '—')}</strong>${insTelHtml ? ` · ${insTelHtml}` : ''}</div></div>` : ''}
+            ${(cleanEmp || cleanTelHtml) ? `<div class="point-card" style="padding:10px 14px;"><div class="kpi-label">${escapeHtml(t('cleaningTitle'))}</div><div><strong>${escapeHtml(cleanEmp || '—')}</strong>${cleanTelHtml ? ` · ${cleanTelHtml}` : ''}</div></div>` : ''}
           </div>
         </div>`;
     })()}`;

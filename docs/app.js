@@ -224,6 +224,32 @@ function safeUrl_(url) {
   return '#';
 }
 
+function isBogusEpochDate_(val) {
+  return /^Thu Jan 01 1970\b/i.test(String(val || '').trim());
+}
+
+function linkifyPhonesHtml_(val, withIcon = false) {
+  const s = String(val || '').trim();
+  if (!s || isBogusEpochDate_(s)) return '';
+  const re = /(?:\+?\d[\d\s().-]{6,}\d)/g;
+  let out = '';
+  let lastIdx = 0;
+  let match;
+  while ((match = re.exec(s)) !== null) {
+    const raw = match[0];
+    const trimmed = raw.trim();
+    const isDateLike = /^\d{1,2}[-.]\d{1,2}[-.]\d{2,4}$/.test(trimmed) || /^\d{4}[-.]\d{1,2}[-.]\d{1,2}$/.test(trimmed);
+    const digits = trimmed.replace(/\D/g, '');
+    if (isDateLike || digits.length < 7 || digits.length > 15) continue;
+    out += escapeHtml(s.slice(lastIdx, match.index));
+    const telHref = (trimmed.startsWith('+') ? '+' : '') + digits;
+    out += `<a href="tel:${escapeHtml(telHref)}">${withIcon ? icon('phone') + ' ' : ''}${escapeHtml(trimmed)}</a>`;
+    lastIdx = match.index + raw.length;
+  }
+  out += escapeHtml(s.slice(lastIdx));
+  return out;
+}
+
 function togglePinVisibility(inputId, btn) {
   const inp = document.getElementById(inputId);
   if (!inp) return;
