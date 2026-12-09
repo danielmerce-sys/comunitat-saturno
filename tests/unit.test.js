@@ -39,7 +39,12 @@ function loadGasContext() {
     }
   };
   vm.createContext(ctx);
-  for (const file of ['Config.gs', 'Auth.gs', 'BankImport.gs', 'DataService.gs', 'DocsGenerator.gs']) {
+  const gasFiles = [
+    'Config.gs', 'Auth.gs', 'BankImport.gs',
+    'DataService.gs', 'TreasuryService.gs', 'MeetingsService.gs', 'WorksService.gs', 'ServicesAdmin.gs',
+    'DocsGenerator.gs'
+  ];
+  for (const file of gasFiles) {
     const code = fs.readFileSync(path.join(__dirname, '..', 'src', file), 'utf8');
     vm.runInContext(code, ctx, { filename: file });
   }
@@ -186,4 +191,10 @@ test('parseBankDateMs_ parses Spanish dd/MM/yyyy and ISO yyyy-MM-dd chronologica
   const d3 = gas.parseBankDateMs_('15/02/2026');
   assert.ok(d2 > d1 && d1 > d3);
   assert.equal(gas.parseBankDateMs_(''), 0);
+});
+
+test('removeWorkIdFromCsv_ removes target work ID cleanly', () => {
+  assert.equal(gas.removeWorkIdFromCsv_('OBR-1, OBR-2, OBR-3', 'OBR-2'), 'OBR-1, OBR-3');
+  assert.equal(gas.removeWorkIdFromCsv_('OBR-1', 'OBR-1'), '');
+  assert.equal(gas.removeWorkIdFromCsv_('OBR-1, OBR-2', 'OBR-9'), 'OBR-1, OBR-2');
 });

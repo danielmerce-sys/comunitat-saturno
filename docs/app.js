@@ -166,7 +166,11 @@ async function callApi(action, ...args) {
 }
 
 function saveDataCache_() {
-  try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
+  try {
+    localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache));
+  } catch (e) {
+    try { localStorage.removeItem('cs_data_cache'); } catch (_e) {}
+  }
 }
 
 function invalidateCaches_(sections, opts) {
@@ -1724,8 +1728,12 @@ function renderDerramesTab_(res, subTabsHtml) {
   let sel = derrames.find(d => d.idDerrama === window._trDerramaId) || derrames[0] || null;
   if (sel) window._trDerramaId = sel.idDerrama;
 
-  const works = (window.STATE.cache.works && window.STATE.cache.works.works) || [];
-  const linkedWork = sel && sel.idObra ? works.find(w => w.id === sel.idObra) : null;
+  const works = (window.STATE.cache.works && window.STATE.cache.works.works) || null;
+  if (!works && !window._wkSilentFetch) {
+    window._wkSilentFetch = true;
+    silentRefresh_('works');
+  }
+  const linkedWork = sel && sel.idObra && works ? works.find(w => w.id === sel.idObra) : null;
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navTreasury'))}
