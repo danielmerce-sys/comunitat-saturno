@@ -193,6 +193,13 @@ function escapeHtml(str) {
   return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 }
 
+function safeUrl_(url) {
+  const s = String(url || '').trim();
+  if (!s) return '#';
+  if (/^https?:\/\//i.test(s)) return s;
+  return '#';
+}
+
 function togglePinVisibility(inputId, btn) {
   const inp = document.getElementById(inputId);
   if (!inp) return;
@@ -1307,7 +1314,7 @@ function renderTreasury_(res) {
           const pct = totalOut > 0 ? Math.round((amt / totalOut) * 100) : 0;
           const isOrd = ORDINARY_CATS.has(cat);
           const isSelected = catFilter === cat;
-          return `<div role="button" tabindex="0" onclick="window._trCatFilter=(window._trCatFilter==='${escapeHtml(cat)}'?null:'${escapeHtml(cat)}'); window._trLimit=80; renderTreasury_(window.STATE.cache.treasury);" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" style="margin-bottom:10px;padding:6px 8px;border-radius:8px;cursor:pointer;border:1px solid ${isSelected ? 'var(--primary)' : 'transparent'};background:${isSelected ? 'var(--primary-container)' : 'transparent'};">
+          return `<div role="button" tabindex="0" data-cat="${escapeHtml(cat)}" onclick="toggleTreasuryCatFilter_(this.dataset.cat)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" style="margin-bottom:10px;padding:6px 8px;border-radius:8px;cursor:pointer;border:1px solid ${isSelected ? 'var(--primary)' : 'transparent'};background:${isSelected ? 'var(--primary-container)' : 'transparent'};">
             <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;gap:8px;flex-wrap:wrap;">
               <span><strong>${escapeHtml(tVal(cat))}</strong> <span class="badge" style="font-size:10px;padding:1px 6px;">${isOrd ? t('tagOrdinary') : t('tagExtra')}</span></span>
               <span>-${escapeHtml(formatEur(amt))} (${pct}%)</span>
@@ -1338,6 +1345,12 @@ function renderTreasury_(res) {
     <div class="card"><h3 style="margin-top:0;">${t('taxesBankDocs')}</h3><div class="doc-list" style="margin-bottom:0;">${res.taxesFiles.concat(res.bancoFiles).map(f => `<a class="doc-link" href="${f.url}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div></div>`;
 
   if (window._trSearch) updateTreasuryMovsTable_();
+}
+
+function toggleTreasuryCatFilter_(cat) {
+  window._trCatFilter = (window._trCatFilter === cat) ? null : cat;
+  window._trLimit = 80;
+  renderTreasury_(window.STATE.cache.treasury);
 }
 
 function toggleTreasuryMonthFilter(monthNum) {
@@ -1507,6 +1520,11 @@ function renderQuotasTab_(res, subTabsHtml) {
       if (!qCheckIndices.includes(idx) && m && m.val !== '') hasOtherMonths = true;
     });
   });
+  const qSum = res.quotasSummary;
+  const kpiTotalCobrat = qSum ? qSum.totalCollected : totalCobrat;
+  const kpiPisosOk = qSum ? qSum.paidFlats : pisosOk;
+  const kpiTotalFlats = qSum ? qSum.totalFlats : quotas.length;
+  const kpiQuotesPendents = qSum ? qSum.pendingQuotas : quotesPendents;
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navTreasury'))}
@@ -1527,9 +1545,9 @@ function renderQuotasTab_(res, subTabsHtml) {
 
     ${quotas.length === 0 ? `<div class="card"><p style="margin:0;color:var(--muted);">${t('noQuotaSheet')}</p></div>` : `
       <div class="grid-kpi">
-        <div class="card"><div class="kpi-label">${t('totalCollected')} (20${yr})</div><div class="kpi-val" style="color:var(--success);">${escapeHtml(formatEur(totalCobrat))}</div></div>
-        <div class="card"><div class="kpi-label">${t('paidFlats')}</div><div class="kpi-val">${pisosOk} / ${quotas.length}</div></div>
-        <div class="card"><div class="kpi-label">${t('pendingQuotas')}</div><div class="kpi-val" style="color:${quotesPendents > 0 ? 'var(--warning)' : 'var(--success)'};">${quotesPendents}</div></div>
+        <div class="card"><div class="kpi-label">${t('totalCollected')} (20${yr})</div><div class="kpi-val" style="color:var(--success);">${escapeHtml(formatEur(kpiTotalCobrat))}</div></div>
+        <div class="card"><div class="kpi-label">${t('paidFlats')}</div><div class="kpi-val">${kpiPisosOk} / ${kpiTotalFlats}</div></div>
+        <div class="card"><div class="kpi-label">${t('pendingQuotas')}</div><div class="kpi-val" style="color:${kpiQuotesPendents > 0 ? 'var(--warning)' : 'var(--success)'};">${kpiQuotesPendents}</div></div>
       </div>
       <div class="card">
         ${hasOtherMonths && !showAll ? `<p style="margin:0 0 10px;font-size:12px;color:var(--muted);">ℹ️ ${escapeHtml(t('otherMonthsNote'))}</p>` : ''}
@@ -1549,7 +1567,7 @@ function renderQuotasTab_(res, subTabsHtml) {
                   const cls = v ? 'badge-ok' : 'badge-warn';
                   const txt = v ? (isNaN(Number(v)) ? v : `${v} €`) : '—';
                   return res.isBoard
-                    ? `<td data-label="${escapeHtml(d.label)}"><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" onclick="modalEditQuota_('${yr}', ${q.rowNumber}, ${d.col}, '${escapeHtml(pisLabel)}', '${escapeHtml(d.label)}', '${escapeHtml(v)}')">${escapeHtml(txt)}</button></td>`
+                    ? `<td data-label="${escapeHtml(d.label)}"><button type="button" class="btn btn-sm ${v ? '' : 'badge-warn'}" style="min-height:28px;padding:2px 8px;" data-yr="${escapeHtml(yr)}" data-row="${q.rowNumber}" data-col="${d.col}" data-pis="${escapeHtml(pisLabel)}" data-label="${escapeHtml(d.label)}" data-val="${escapeHtml(v)}" onclick="modalEditQuota_(this.dataset.yr, Number(this.dataset.row), Number(this.dataset.col), this.dataset.pis, this.dataset.label, this.dataset.val)">${escapeHtml(txt)}</button></td>`
                     : `<td data-label="${escapeHtml(d.label)}"><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
                 }).join('')}
                 <td data-label="Total"><strong>${escapeHtml(q.total || '0')} €</strong></td>
@@ -1777,8 +1795,8 @@ function renderDerramesTab_(res, subTabsHtml) {
                   ${res.isBoard ? `
                     <td data-label="${escapeHtml(t('colActions'))}">
                       <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                        ${p.estat !== 'Pagat' && p.estat !== 'Exempt' ? `<button type="button" class="btn btn-sm btn-primary" style="min-height:28px;padding:2px 8px;" onclick="quickMarkDerramaPaid_('${escapeHtml(sel.idDerrama)}','${escapeHtml(p.pis)}',${p.importAssignat})">${escapeHtml(t('derramaMarkPaidQuick'))}</button>` : ''}
-                        <button type="button" class="btn btn-sm" style="min-height:28px;padding:2px 8px;" onclick="modalEditDerramaPayment_('${escapeHtml(sel.idDerrama)}','${escapeHtml(p.pis)}')">${icon('edit')}</button>
+                        ${p.estat !== 'Pagat' && p.estat !== 'Exempt' ? `<button type="button" class="btn btn-sm btn-primary" style="min-height:28px;padding:2px 8px;" data-der="${escapeHtml(sel.idDerrama)}" data-pis="${escapeHtml(p.pis)}" data-amt="${p.importAssignat}" onclick="quickMarkDerramaPaid_(this.dataset.der, this.dataset.pis, Number(this.dataset.amt))">${escapeHtml(t('derramaMarkPaidQuick'))}</button>` : ''}
+                        <button type="button" class="btn btn-sm" style="min-height:28px;padding:2px 8px;" data-der="${escapeHtml(sel.idDerrama)}" data-pis="${escapeHtml(p.pis)}" onclick="modalEditDerramaPayment_(this.dataset.der, this.dataset.pis)">${icon('edit')}</button>
                       </div>
                     </td>` : ''}
                 </tr>`;
@@ -2352,8 +2370,8 @@ function renderMeetings_(res) {
               ${r.assistents ? ` · ${escapeHtml(r.assistents)}` : ''}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              ${r.docConvUrl ? `<a class="btn btn-sm" href="${escapeHtml(r.docConvUrl)}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(t('viewConvDoc'))} ${icon('external-link')}</a>` : ''}
-              ${r.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(r.docActaUrl)}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(t('viewActaDoc'))} ${icon('external-link')}</a>` : ''}
+              ${r.docConvUrl ? `<a class="btn btn-sm" href="${escapeHtml(safeUrl_(r.docConvUrl))}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(t('viewConvDoc'))} ${icon('external-link')}</a>` : ''}
+              ${r.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(safeUrl_(r.docActaUrl))}" target="_blank" rel="noopener">${icon('file')} ${escapeHtml(t('viewActaDoc'))} ${icon('external-link')}</a>` : ''}
               ${hasActa ? `<button type="button" class="btn btn-sm ${isApprovedActa ? 'btn-primary' : ''}" onclick="printActa('${escapeHtml(r.idReunio)}')">${icon('file')} ${escapeHtml(t('printActaPdf'))}</button>` : ''}
             </div>
           </div>
@@ -2395,7 +2413,7 @@ function renderMeetings_(res) {
                       onclick="togglePointDone(this, '${escapeHtml(pt.idPunt)}', '${pt.estatExecucio === 'Fet' ? 'No fet' : 'Fet'}')">
                       ${pt.estatExecucio === 'Fet' ? icon('check-circle') + ' ' + escapeHtml(t('doneLabel')) : icon('check') + ' ' + escapeHtml(t('doneLabel'))}
                     </button>` : ''}
-                  <button type="button" class="btn btn-sm" onclick="modalEntityDocs('Punt_Reunio', '${escapeHtml(pt.idPunt)}', '${escapeHtml(pt.titol)}')">
+                  <button type="button" class="btn btn-sm" data-ent-type="Punt_Reunio" data-ent-id="${escapeHtml(pt.idPunt)}" data-ent-title="${escapeHtml(pt.titol)}" onclick="modalEntityDocs(this.dataset.entType, this.dataset.entId, this.dataset.entTitle)">
                     ${icon('paperclip')} ${escapeHtml(t('docsLinked'))} (${(pt.docs || []).length})
                   </button>
                   ${pt.idActuacioObra ? pt.idActuacioObra.split(',').map(s => s.trim()).filter(Boolean).map(wId => {
@@ -3256,8 +3274,8 @@ function modalEntityDocs(tipusEntitat, idEntitat, title) {
                   <strong style="margin-left:6px;">${escapeHtml(d.nomDoc)}</strong>
                 </div>
                 <div style="display:flex;gap:6px;">
-                  ${d.url ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(d.url)}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a>` : ''}
-                  ${isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="runDeleteEntityDoc('${escapeHtml(d.idRelacio)}', '${escapeHtml(tipusEntitat)}', '${escapeHtml(idEntitat)}', '${escapeHtml(title)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
+                  ${d.url ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(safeUrl_(d.url))}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a>` : ''}
+                  ${isBoard ? `<button type="button" class="btn btn-sm btn-icon" data-rel-id="${escapeHtml(d.idRelacio)}" data-ent-type="${escapeHtml(tipusEntitat)}" data-ent-id="${escapeHtml(idEntitat)}" data-ent-title="${escapeHtml(title)}" onclick="runDeleteEntityDoc(this.dataset.relId, this.dataset.entType, this.dataset.entId, this.dataset.entTitle)" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
                 </div>
               </div>
               ${d.idMovimentBanc ? `<div style="font-size:12px;color:var(--muted);">Moviment: ${escapeHtml(d.idMovimentBanc)}</div>` : ''}
@@ -3423,12 +3441,12 @@ function renderWorks_(res) {
         const ptsHtml = pts.length > 0 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${pts.map(lp => {
           const label = `${formatShortDate_(lp.data) || lp.idReunio} · #${lp.ordre} (${tVal(lp.decisio)})`;
           return lp.docActaUrl
-            ? `<a href="${escapeHtml(lp.docActaUrl)}" target="_blank" rel="noopener" class="badge badge-info" style="text-decoration:none;" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</a>`
+            ? `<a href="${escapeHtml(safeUrl_(lp.docActaUrl))}" target="_blank" rel="noopener" class="badge badge-info" style="text-decoration:none;" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</a>`
             : `<button type="button" class="badge badge-info" style="border:none;cursor:pointer;" onclick="navigate('meetings')" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</button>`;
         }).join('')}</div>` : '';
         const bankHtml = w.linkedBankTotal > 0 ? `<div style="color:var(--ok);font-size:12px;">${escapeHtml(t('bankPaidLabel'))}: ${escapeHtml(formatEur(w.linkedBankTotal))}</div>` : '';
         const isFocused = window._focusWorkId && window._focusWorkId === w.id;
-        return `<tr data-work-id="${escapeHtml(w.id)}" class="${isFocused ? 'row-highlight' : ''}"><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}${bankHtml}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(w.enllac)}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" onclick="modalEntityDocs('Obra_Reforma', '${escapeHtml(w.id)}', '${escapeHtml(w.titol)}')">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" onclick="modalEditWork(${w.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteWork(${w.rowNumber})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
+        return `<tr data-work-id="${escapeHtml(w.id)}" class="${isFocused ? 'row-highlight' : ''}"><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}${bankHtml}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(safeUrl_(w.enllac))}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" data-ent-type="Obra_Reforma" data-ent-id="${escapeHtml(w.id)}" data-ent-title="${escapeHtml(w.titol)}" onclick="modalEntityDocs(this.dataset.entType, this.dataset.entId, this.dataset.entTitle)">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" onclick="modalEditWork(${w.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteWork(${w.rowNumber})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`}
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('worksDriveDocs')}</h3>${renderTree(res.driveTree)}</div>`;
@@ -3592,9 +3610,9 @@ function renderServices_(res) {
     return items.map((c, idx) => {
       const fKey = `field:${sec}:${c.clau}`;
       const rowHandle = res.isBoard ? `<span class="md-drag-handle md-field-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
-      const editAction = c.rowNumber
-        ? `modalEditService(${c.rowNumber})`
-        : `modalEditService(null, '${escapeHtml(sec)}')`;
+      const editBtn = c.rowNumber
+        ? `<button type="button" class="btn btn-sm btn-icon" onclick="modalEditService(${c.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>`
+        : `<button type="button" class="btn btn-sm btn-icon" data-sec="${escapeHtml(sec)}" onclick="modalEditService(null, this.dataset.sec)" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>`;
       return `
       <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
         <td style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(labelMap[c.clau] || c.clau)}</td>
@@ -3603,7 +3621,7 @@ function renderServices_(res) {
         ${res.isBoard ? `<td style="text-align:right;white-space:nowrap;">
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="↑">${icon('chevron-up')}</button>
           <button type="button" class="btn btn-sm btn-icon" onclick="moveServiceField(this, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="↓">${icon('chevron-down')}</button>
-          <button type="button" class="btn btn-sm btn-icon" onclick="${editAction}" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>
+          ${editBtn}
         </td>` : ''}
       </tr>`;
     }).join('');
@@ -3639,7 +3657,7 @@ function renderServices_(res) {
     const cardKey = 'sec:' + sec;
     const extraDocs = isIns && (res.assegurancaFiles || []).some(f => !f.isFolder) ? `
       <h4 style="margin:14px 0 6px;">${t('policyDocs')}</h4>
-      <div class="doc-list" style="margin-bottom:0;">${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<a class="doc-link" href="${f.url}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>` : '';
+      <div class="doc-list" style="margin-bottom:0;">${res.assegurancaFiles.filter(f => !f.isFolder).map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>` : '';
     return {
       key: cardKey,
       html: `
@@ -3647,8 +3665,8 @@ function renderServices_(res) {
           <summary class="md-accordion-summary">
             <span class="md-accordion-title">${dragHandle}${secIcon(sec)} ${escapeHtml(secTitle(sec))}</span>
             <span class="md-accordion-right">
-              ${res.isBoard ? `<button type="button" class="btn btn-sm" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, '${escapeHtml(sec)}')">${icon('plus')} ${t('addField')}</button>` : ''}
-              ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="event.preventDefault(); event.stopPropagation(); deleteServiceSection('${escapeHtml(sec)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
+              ${res.isBoard ? `<button type="button" class="btn btn-sm" data-sec="${escapeHtml(sec)}" onclick="event.preventDefault(); event.stopPropagation(); modalEditService(null, this.dataset.sec)">${icon('plus')} ${t('addField')}</button>` : ''}
+              ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" data-sec="${escapeHtml(sec)}" onclick="event.preventDefault(); event.stopPropagation(); deleteServiceSection(this.dataset.sec)" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
               <span class="md-accordion-chevron" aria-hidden="true">${icon('chevron-down')}</span>
             </span>
           </summary>

@@ -39,7 +39,7 @@ function loadGasContext() {
     }
   };
   vm.createContext(ctx);
-  for (const file of ['Config.gs', 'Auth.gs', 'BankImport.gs', 'DataService.gs']) {
+  for (const file of ['Config.gs', 'Auth.gs', 'BankImport.gs', 'DataService.gs', 'DocsGenerator.gs']) {
     const code = fs.readFileSync(path.join(__dirname, '..', 'src', file), 'utf8');
     vm.runInContext(code, ctx, { filename: file });
   }
@@ -155,4 +155,27 @@ test('computeDerramaPaymentStatus_ computes Pagat, Parcial, Pendent, and Exempt'
 test('autoCategorizeMovement_ detects incoming DERRAMA transfers', () => {
   assert.equal(gas.autoCategorizeMovement_('TRANSFERENCIA DERRAMA JULIOL 2-1', 300), 'Derrama');
   assert.equal(gas.autoCategorizeMovement_('PAGO DERRAMA', -300), 'Altres');
+});
+
+test('evaluatePisDebt_ checks quarterly quotas and active/closed derramas', () => {
+  const paidMonthsQ1Q2 = [180, '', '', '', 180, '', '', '', '', '', '', '']; // Q1 paid in Jan, Q2 paid in May
+  const cleanDerrames = [
+    { estat: 'Activa', pagaments: [{ pis: '2-1', estat: 'Pagat' }] },
+    { estat: 'Planificada', pagaments: [{ pis: '2-1', estat: 'Pendent' }] },
+    { estat: 'Tancada', pagaments: [{ pis: '2-1', estat: 'Exempt' }] }
+  ];
+  assert.equal(gas.evaluatePisDebt_(paidMonthsQ1Q2, cleanDerrames, '2-1', 1).hasDebt, false);
+
+  // Q3 unpaid when curQuarterIdx is 2
+  const resQ3 = gas.evaluatePisDebt_(paidMonthsQ1Q2, cleanDerrames, '2-1', 2);
+  assert.equal(resQ3.hasDebt, true);
+  assert.equal(resQ3.pendingQuarters, 1);
+
+  // Active derrama with Parcial status
+  const debtDerrames = [
+    { estat: 'Activa', pagaments: [{ pis: '2-1', estat: 'Parcial' }] }
+  ];
+  const resDer = gas.evaluatePisDebt_(paidMonthsQ1Q2, debtDerrames, '2-1', 1);
+  assert.equal(resDer.hasDebt, true);
+  assert.equal(resDer.pendingDerrames, 1);
 });

@@ -183,10 +183,67 @@ function createActaDoc(token, payload) {
   return { ok: true, id: copy.getId(), name: copy.getName(), url: copy.getUrl() };
 }
 
+function evaluatePisDebt_(quotaRowMonths, derramesList, pis, curQuarterIdx) {
+  const targetPis = formatPisCell_(pis).toLowerCase();
+  let pendingQuarters = 0;
+  if (Array.isArray(quotaRowMonths)) {
+    const maxQ = Math.max(0, Math.min(3, Number(curQuarterIdx) || 0));
+    for (let q = 0; q <= maxQ; q++) {
+      const m0 = String(quotaRowMonths[q * 3] !== undefined && quotaRowMonths[q * 3] !== null ? quotaRowMonths[q * 3] : '').trim();
+      const m1 = String(quotaRowMonths[q * 3 + 1] !== undefined && quotaRowMonths[q * 3 + 1] !== null ? quotaRowMonths[q * 3 + 1] : '').trim();
+      const m2 = String(quotaRowMonths[q * 3 + 2] !== undefined && quotaRowMonths[q * 3 + 2] !== null ? quotaRowMonths[q * 3 + 2] : '').trim();
+      if (!m0 && !m1 && !m2) pendingQuarters++;
+    }
+  }
+
+  let pendingDerrames = 0;
+  (derramesList || []).forEach(d => {
+    if (d.estat === 'Planificada') return;
+    const pay = (d.pagaments || []).find(p => formatPisCell_(p.pis).toLowerCase() === targetPis);
+    if (pay && (pay.estat === 'Pendent' || pay.estat === 'Parcial')) {
+      pendingDerrames++;
+    }
+  });
+
+  return {
+    hasDebt: pendingQuarters > 0 || pendingDerrames > 0,
+    pendingQuarters,
+    pendingDerrames
+  };
+}
+
+function checkPisHasPendingDebt_(pis) {
+  const targetPis = formatPisCell_(pis).toLowerCase();
+  if (!targetPis) return { hasDebt: false, pendingQuarters: 0, pendingDerrames: 0 };
+
+  const yr = getCurrentYearSuffix_();
+  const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+  let quotaRowMonths = null;
+  if (ingSheet && ingSheet.getLastRow() >= 3) {
+    const ingLastRow = Math.min(ingSheet.getLastRow(), 150);
+    const rows = ingSheet.getRange(3, 1, ingLastRow - 2, 17).getValues();
+    const match = rows.find(r => formatPisCell_(r[1]).toLowerCase() === targetPis);
+    if (match) {
+      quotaRowMonths = match.slice(3, 15);
+    }
+  }
+
+  const derrames = getDerramesDataInternal_();
+  const nowMadrid = Utilities.formatDate(new Date(), 'Europe/Madrid', 'M');
+  const curQuarterIdx = Math.floor((Math.max(1, Number(nowMadrid) || 1) - 1) / 3);
+  return evaluatePisDebt_(quotaRowMonths, derrames, pis, curQuarterIdx);
+}
+
 function createCorrentPagamentCertificat(token, pisInput, nomInput) {
   const session = getSession_(token);
   const pis = session.isBoard && pisInput ? pisInput : session.pis;
   const nom = session.isBoard && nomInput ? nomInput : `${session.nom} ${session.cognoms}`.trim();
+
+  const debt = checkPisHasPendingDebt_(pis);
+  if (debt.hasDebt) {
+    throw new Error('PENDING_DEBT');
+  }
+
   const folder = DriveApp.getFolderById(CONFIG.DRIVE_FOLDERS.CERTIFICATS);
   const today = Utilities.formatDate(new Date(), 'Europe/Madrid', 'dd/MM/yyyy');
 

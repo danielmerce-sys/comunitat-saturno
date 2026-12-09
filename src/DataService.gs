@@ -431,6 +431,37 @@ function getTreasuryData(token, yearSuffix, ctx) {
     });
   }
 
+  const qCheckIndices = [0, 3, 6, 9];
+  let totalCollected = 0, paidFlats = 0, pendingQuotas = 0;
+  quotas.forEach(q => {
+    totalCollected += Number(String(q.total || '0').replace(',', '.')) || 0;
+    let paidCount = 0;
+    qCheckIndices.forEach(idx => {
+      const m = q.months[idx];
+      if (m && m.val !== '') paidCount++;
+      else pendingQuotas++;
+    });
+    if (paidCount === 4) paidFlats++;
+  });
+  const quotasSummary = {
+    totalCollected: Math.round(totalCollected * 100) / 100,
+    paidFlats,
+    totalFlats: quotas.length,
+    pendingQuotas
+  };
+
+  const myPisNorm = formatPisCell_(session.pis).toLowerCase();
+  const visibleQuotas = session.isBoard
+    ? quotas
+    : quotas.filter(q => formatPisCell_(q.pis).toLowerCase() === myPisNorm);
+
+  const allDerrames = getDerramesDataInternal_(ctx);
+  const visibleDerrames = session.isBoard
+    ? allDerrames
+    : allDerrames.map(d => Object.assign({}, d, {
+        pagaments: (d.pagaments || []).filter(p => formatPisCell_(p.pis).toLowerCase() === myPisNorm)
+      }));
+
   const bancoFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.BANCO, 0);
   const taxesFiles = listFolderFiles_(CONFIG.DRIVE_FOLDERS.TAXES, 0);
 
@@ -441,8 +472,9 @@ function getTreasuryData(token, yearSuffix, ctx) {
     movements,
     quotaYear: yr,
     availableQuotaYears,
-    quotas,
-    derrames: getDerramesDataInternal_(ctx),
+    quotas: visibleQuotas,
+    quotasSummary,
+    derrames: visibleDerrames,
     bancoFiles,
     taxesFiles
   };
