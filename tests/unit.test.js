@@ -138,3 +138,9 @@ test('detectProviderLayout_ locates columns dynamically', () => {
   assert.equal(layout.telCol, 3);
   assert.equal(layout.notesCol, 4);
 });
+
+test('getCurrentYearSuffix_ returns 2-digit year dynamically', () => {
+  assert.equal(gas.getCurrentYearSuffix_(new Date(2026, 11, 8)), '26');
+  assert.equal(gas.getCurrentYearSuffix_(new Date(2027, 0, 1)), '27');
+  assert.equal(gas.getCurrentYearSuffix_(new Date(2030, 5, 15)), '30');
+});

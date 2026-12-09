@@ -85,6 +85,18 @@ function generateShortId_(prefix) {
 }
 
 /**
+ * Retorna els 2 últims dígits de l'any actual en zona horària Europe/Madrid (ex: '26', '27').
+ */
+function getCurrentYearSuffix_(date) {
+  const d = date instanceof Date ? date : new Date();
+  if (typeof Utilities !== 'undefined' && Utilities.formatDate) {
+    const formatted = Utilities.formatDate(d, 'Europe/Madrid', 'yyyy');
+    if (/^\d{4}$/.test(formatted)) return formatted.slice(-2);
+  }
+  return String(d.getFullYear()).slice(-2);
+}
+
+/**
  * Serialitza operacions d'escriptura sobre el Google Sheet amb LockService.
  */
 function withScriptLock_(fn) {

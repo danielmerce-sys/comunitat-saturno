@@ -66,6 +66,21 @@ function formatShortDate_(val) {
   return s;
 }
 
+function getCurrentYearSuffix_(date) {
+  const d = date instanceof Date ? date : new Date();
+  return String(d.getFullYear()).slice(-2);
+}
+
+function getQuotaYearChoices_(avail, date) {
+  const d = date instanceof Date ? date : new Date();
+  const curYr = getCurrentYearSuffix_(d);
+  const choices = new Set([curYr, ...(avail || [])]);
+  if (d.getMonth() === 11) {
+    choices.add(String(d.getFullYear() + 1).slice(-2));
+  }
+  return Array.from(choices).filter(Boolean).sort((a, b) => b.localeCompare(a));
+}
+
 function applyTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
@@ -543,7 +558,7 @@ function navigate(id, force, fromHash) {
   main.innerHTML = `<div class="card" data-loading-skeleton="1"><div style="font-weight:600;">${t('loading')}</div><div class="loading-bar"><div></div></div></div>`;
   if (id === 'dashboard') loadDashboard();
   else if (id === 'myflat') loadMyFlat();
-  else if (id === 'treasury') loadTreasury('26');
+  else if (id === 'treasury') loadTreasury(getCurrentYearSuffix_());
   else if (id === 'meetings') loadMeetings();
   else if (id === 'works') loadWorks();
   else if (id === 'services') loadServices();
@@ -738,7 +753,7 @@ function renderDashboard_(res) {
               const qIdxs = [0, 3, 6, 9].slice(0, curQ + 1);
               const unpaid = qIdxs.filter(i => !myQuota.months[i] || myQuota.months[i].val === '').length;
               return unpaid === 0
-                ? `<span class="badge badge-ok">${icon('check-circle')} ${escapeHtml(t('flatUpToDate'))} (20${escapeHtml(tr.quotaYear || '26')})</span>`
+                ? `<span class="badge badge-ok">${icon('check-circle')} ${escapeHtml(t('flatUpToDate'))} (20${escapeHtml(tr.quotaYear || getCurrentYearSuffix_())})</span>`
                 : `<span class="badge badge-warn">${icon('alert-circle')} ${unpaid} ${escapeHtml(t('flatPendingQuotas'))}</span>`;
             })()}
           </div>
@@ -865,7 +880,7 @@ function renderMyFlat_(res) {
     ${myQuota ? `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-          <h3 style="margin:0;">${escapeHtml(t('myQuotasTitle'))} (20${escapeHtml(tr.quotaYear || '26')})</h3>
+          <h3 style="margin:0;">${escapeHtml(t('myQuotasTitle'))} (20${escapeHtml(tr.quotaYear || getCurrentYearSuffix_())})</h3>
           <span class="badge badge-ok">Total: ${escapeHtml(myQuota.total || '0')} €</span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;">
@@ -1412,9 +1427,9 @@ function formatPis_(val) {
 }
 
 function renderQuotasTab_(res, subTabsHtml) {
-  const yr = res.quotaYear || '26';
+  const yr = res.quotaYear || getCurrentYearSuffix_();
   const avail = res.availableQuotaYears || [];
-  const allYrChoices = Array.from(new Set(['26', '25', ...avail])).sort((a, b) => b.localeCompare(a));
+  const allYrChoices = getQuotaYearChoices_(avail);
   const quotas = res.quotas || [];
   const myPis = (window.STATE.session && window.STATE.session.pis || '').trim().toLowerCase();
   const showAll = Boolean(window._trQuotasAllMonths);
@@ -1757,7 +1772,7 @@ function silentRefresh_(section) {
   const entry = map[section];
   if (!entry) return;
   const [action, renderer] = entry;
-  const args = section === 'treasury' ? [window.STATE.token, (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || '26'] : [window.STATE.token];
+  const args = section === 'treasury' ? [window.STATE.token, (window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_()] : [window.STATE.token];
   callApi(action, ...args).then(res => {
     window.STATE.cache[section] = res;
     saveDataCache_();

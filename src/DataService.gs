@@ -373,7 +373,8 @@ function updateMyProfile(token, payload) {
 
 function getTreasuryData(token, yearSuffix, ctx) {
   const session = getSession_(token);
-  const yr = String(yearSuffix || '26');
+  const curYr = getCurrentYearSuffix_();
+  const yr = String(yearSuffix || curYr).trim();
 
   // Moviments bancaris
   const movVals = getBankMovementsRaw_(ctx);
@@ -392,15 +393,21 @@ function getTreasuryData(token, yearSuffix, ctx) {
     }))
     .reverse();
 
-  // Quotes (Ingresos XX)
+  // Quotes (Ingresos XX): si es demana l'any natural actual i encara no existeix la pestanya, es crea automàticament
+  let ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+  if (!ingSheet && yr === curYr) {
+    try {
+      ensureQuotaYearSheetInternal_(yr, ctx);
+      ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
+    } catch (e) {}
+  }
+
   const ss = getMasterSpreadsheet();
   const availableQuotaYears = ss.getSheets()
     .map(s => s.getName().trim())
     .filter(n => /^Ingresos\s+\d{2}$/i.test(n))
     .map(n => n.replace(/^Ingresos\s+/i, '').trim())
     .sort((a, b) => b.localeCompare(a));
-
-  const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
   let quotas = [];
   if (ingSheet && ingSheet.getLastRow() >= 3) {
     const ingLastRow = Math.min(ingSheet.getLastRow(), 150);
@@ -443,7 +450,7 @@ function getTreasuryData(token, yearSuffix, ctx) {
 function updateQuotaCell(token, yearSuffix, rowNumber, colIndex, value) {
   requireBoard_(token);
   return withScriptLock_(() => {
-    const yr = String(yearSuffix || '26');
+    const yr = String(yearSuffix || getCurrentYearSuffix_()).trim();
     const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
     if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
     const row = Number(rowNumber);
@@ -464,7 +471,7 @@ function updateQuotaColumnBatch(token, yearSuffix, colIndex, entries) {
   if (!col || col < 4 || col > 15) throw new Error('Columna de mes invàlida.');
 
   return withScriptLock_(() => {
-    const yr = String(yearSuffix || '26');
+    const yr = String(yearSuffix || getCurrentYearSuffix_()).trim();
     const ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
     if (!ingSheet) throw new Error('No existeix la pestanya Ingresos ' + yr);
 
@@ -496,9 +503,8 @@ function updateQuotaColumnBatch(token, yearSuffix, colIndex, entries) {
   });
 }
 
-function createQuotaYearSheet(token, yearSuffix) {
-  requireBoard_(token);
-  const yr = String(yearSuffix || '26').trim();
+function ensureQuotaYearSheetInternal_(yearSuffix, ctx) {
+  const yr = String(yearSuffix || getCurrentYearSuffix_()).trim();
   if (!/^\d{2}$/.test(yr)) throw new Error('Format d\'any invàlid (ex: 26).');
 
   return withScriptLock_(() => {
@@ -511,7 +517,7 @@ function createQuotaYearSheet(token, yearSuffix) {
     const headers = ['Pis', 'Nom', 'Gener', 'Febrer', 'Març', 'Abril', 'Maig', 'Juny', 'Juliol', 'Agost', 'Setembre', 'Octubre', 'Novembre', 'Desembre', '', 'Total'];
     sheet.getRange(2, 2, 1, headers.length).setValues([headers]).setFontWeight('bold');
 
-    const owners = getOwnerTable_().rows.filter(r => r.pis);
+    const owners = getOwnerTable_(ctx).rows.filter(r => r.pis);
     if (owners.length > 0) {
       const rowsData = owners.map(o => [String(o.pis), `${o.nom} ${o.cognoms}`.trim()]);
       const formulas = owners.map((_, i) => [`=SUM(D${i + 3}:O${i + 3})`]);
@@ -523,6 +529,11 @@ function createQuotaYearSheet(token, yearSuffix) {
     SpreadsheetApp.flush();
     return { ok: true };
   });
+}
+
+function createQuotaYearSheet(token, yearSuffix) {
+  requireBoard_(token);
+  return ensureQuotaYearSheetInternal_(yearSuffix);
 }
 
 function updateBankMovement(token, idHash, categoria, estat, referencia) {
@@ -1890,7 +1901,7 @@ function bootstrapAll(token) {
     ok: true,
     dashboard: getDashboardData(token, ctx),
     myflat: getMyProfile(token, ctx),
-    treasury: getTreasuryData(token, '26', ctx),
+    treasury: getTreasuryData(token, getCurrentYearSuffix_(), ctx),
     meetings: getMeetingsData(token, ctx),
     works: getWorksData(token, ctx),
     services: getServicesData(token),
