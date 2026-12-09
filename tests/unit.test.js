@@ -179,3 +179,11 @@ test('evaluatePisDebt_ checks quarterly quotas and active/closed derramas', () =
   assert.equal(resDer.hasDebt, true);
   assert.equal(resDer.pendingDerrames, 1);
 });
+
+test('parseBankDateMs_ parses Spanish dd/MM/yyyy and ISO yyyy-MM-dd chronologically', () => {
+  const d1 = gas.parseBankDateMs_('01/03/2026');
+  const d2 = gas.parseBankDateMs_('2026-03-05');
+  const d3 = gas.parseBankDateMs_('15/02/2026');
+  assert.ok(d2 > d1 && d1 > d3);
+  assert.equal(gas.parseBankDateMs_(''), 0);
+});

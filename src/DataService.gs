@@ -104,16 +104,37 @@ function getBankMovementsRaw_(ctx) {
   return vals;
 }
 
+function parseBankDateMs_(val) {
+  if (val instanceof Date) return val.getTime();
+  const s = String(val || '').trim();
+  if (!s) return 0;
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])).getTime();
+  const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])).getTime();
+  const dt = new Date(s);
+  return isNaN(dt.getTime()) ? 0 : dt.getTime();
+}
+
 function getLatestBankBalance_(ctx) {
   if (ctx && ctx.latestBankBalance) return ctx.latestBankBalance;
   const vals = getBankMovementsRaw_(ctx);
   let res;
-  if (vals.length > 0) {
-    const last = vals[vals.length - 1];
-    const pendingCount = vals.filter(r => r[0] && String(r[7] || '').toLowerCase().includes('pendent')).length;
+  const validRows = vals.filter(r => r[0]);
+  if (validRows.length > 0) {
+    let latestRow = validRows[validRows.length - 1];
+    let latestMs = parseBankDateMs_(latestRow[1]);
+    validRows.forEach((r, idx) => {
+      const ms = parseBankDateMs_(r[1]);
+      if (ms > latestMs || (ms === latestMs && idx > validRows.indexOf(latestRow))) {
+        latestMs = ms;
+        latestRow = r;
+      }
+    });
+    const pendingCount = validRows.filter(r => String(r[7] || '').toLowerCase().includes('pendent')).length;
     res = {
-      saldo: Number(last[4]) || 0,
-      lastDate: String(last[1] || ''),
+      saldo: Number(latestRow[4]) || 0,
+      lastDate: String(latestRow[1] || ''),
       pendingReview: pendingCount
     };
   } else {
@@ -376,13 +397,15 @@ function getTreasuryData(token, yearSuffix, ctx) {
   const curYr = getCurrentYearSuffix_();
   const yr = String(yearSuffix || curYr).trim();
 
-  // Moviments bancaris
+  // Moviments bancaris (ordenats cronològicament de més recent a més antic)
   const movVals = getBankMovementsRaw_(ctx);
   const movements = movVals
     .filter(r => r[0])
-    .map(r => ({
+    .map((r, idx) => ({
+      _idx: idx,
+      _ms: parseBankDateMs_(r[1]),
       idHash: String(r[0]),
-      data: String(r[1]),
+      data: formatSheetDate_(r[1]),
       concepte: String(r[2]),
       import: Number(r[3]) || 0,
       saldo: Number(r[4]) || 0,
@@ -391,7 +414,8 @@ function getTreasuryData(token, yearSuffix, ctx) {
       estat: String(r[7]),
       referencia: String(r[8] || '')
     }))
-    .reverse();
+    .sort((a, b) => (b._ms - a._ms) || (b._idx - a._idx))
+    .map(({ _idx, _ms, ...rest }) => rest);
 
   // Quotes (Ingresos XX): si es demana l'any natural actual i encara no existeix la pestanya, es crea automàticament
   let ingSheet = getSheetByTrimmedName('Ingresos ' + yr);
@@ -1685,8 +1709,16 @@ function savePendingTopic(token, payload) {
     const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
     const nowStr = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
 
-    if (payload.rowNumber && session.isBoard) {
-      sheet.getRange(Number(payload.rowNumber), 3, 1, 5).setValues([[
+    if ((payload.id || payload.rowNumber) && session.isBoard) {
+      let targetRow = Number(payload.rowNumber) || 0;
+      if (payload.id && sheet && sheet.getLastRow() >= 2) {
+        const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+        const idx = ids.findIndex(r => String(r[0]).trim() === String(payload.id).trim());
+        if (idx === -1) throw new Error('Tema no trobat.');
+        targetRow = idx + 2;
+      }
+      if (!targetRow || targetRow < 2) throw new Error('Tema no trobat.');
+      sheet.getRange(targetRow, 3, 1, 5).setValues([[
         String(payload.titol || '').trim(),
         String(payload.detall || '').trim(),
         String(payload.proposatPer || session.pis).trim(),
@@ -1710,12 +1742,21 @@ function savePendingTopic(token, payload) {
   });
 }
 
-function deletePendingTopic(token, rowNumber) {
+function deletePendingTopic(token, idOrRow) {
   requireBoard_(token);
   return withScriptLock_(() => {
     const sheet = getSheetByTrimmedName(CONFIG.SHEETS.TEMES_PENDENTS);
-    const rn = Number(rowNumber);
-    if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
+    if (!sheet || sheet.getLastRow() < 2) return { ok: true };
+    let rn = 0;
+    const raw = String(idOrRow || '').trim();
+    if (raw && !/^\d+$/.test(raw)) {
+      const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+      const idx = ids.findIndex(r => String(r[0]).trim() === raw);
+      if (idx !== -1) rn = idx + 2;
+    } else {
+      rn = Number(idOrRow);
+    }
+    if (rn >= 2 && rn <= sheet.getLastRow()) {
       sheet.deleteRow(rn);
       SpreadsheetApp.flush();
     }
@@ -1852,9 +1893,16 @@ function saveWorkItem(token, payload) {
     const estat = String(payload.estat || 'Pressupost');
     let workId = '';
 
-    if (payload.rowNumber) {
-      const rn = Number(payload.rowNumber);
-      workId = String(sheet.getRange(rn, 1).getValue() || '');
+    if (payload.id || payload.rowNumber) {
+      let rn = Number(payload.rowNumber) || 0;
+      if (payload.id && sheet.getLastRow() >= 2) {
+        const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+        const idx = ids.findIndex(r => String(r[0]).trim() === String(payload.id).trim());
+        if (idx === -1) throw new Error('Obra no trobada.');
+        rn = idx + 2;
+      }
+      if (!rn || rn < 2) throw new Error('Obra no trobada.');
+      workId = String(sheet.getRange(rn, 1).getValue() || payload.id || '');
       sheet.getRange(rn, 2, 1, 9).setValues([[
         payload.any,
         payload.titol,
@@ -1954,12 +2002,21 @@ function createWorkFromPoint(token, payload) {
   });
 }
 
-function deleteWorkItem(token, rowNumber) {
+function deleteWorkItem(token, idOrRow) {
   requireBoard_(token);
   return withScriptLock_(() => {
     const sheet = getSheetByTrimmedName(CONFIG.SHEETS.REFORMES);
-    const rn = Number(rowNumber);
-    if (sheet && rn >= 2 && rn <= sheet.getLastRow()) {
+    if (!sheet || sheet.getLastRow() < 2) return { ok: true };
+    let rn = 0;
+    const raw = String(idOrRow || '').trim();
+    if (raw && !/^\d+$/.test(raw)) {
+      const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+      const idx = ids.findIndex(r => String(r[0]).trim() === raw);
+      if (idx !== -1) rn = idx + 2;
+    } else {
+      rn = Number(idOrRow);
+    }
+    if (rn >= 2 && rn <= sheet.getLastRow()) {
       sheet.deleteRow(rn);
       SpreadsheetApp.flush();
     }
@@ -2129,11 +2186,16 @@ function syncServicesSheetsOrder_(order) {
   SpreadsheetApp.flush();
 }
 
-function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, deleteRow) {
+function updateServiceConfigRow(token, rowNumber, valor, notes, seccio, clau, deleteRow, origSeccio, origClau) {
   requireBoard_(token);
   return withScriptLock_(() => {
     const sheet = getSheetByTrimmedName(CONFIG.SHEETS.SERVEIS_CONFIG);
-    const rn = Number(rowNumber);
+    let rn = Number(rowNumber) || 0;
+    if (origSeccio && origClau && sheet && sheet.getLastRow() >= 2) {
+      const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+      const idx = vals.findIndex(r => String(r[0] || '').trim() === String(origSeccio).trim() && String(r[1] || '').trim() === String(origClau).trim());
+      if (idx !== -1) rn = idx + 2;
+    }
     if (deleteRow && rn >= 2) {
       sheet.deleteRow(rn);
       return { ok: true };
@@ -2224,11 +2286,19 @@ function getAdminData(token, ctx) {
 
 function saveAdminOwner(token, payload) {
   requireBoard_(token);
-  const row = Number(payload.rowNumber);
-  if (!row) throw new Error('Fila no vàlida.');
+  if (!payload || (!payload.pis && !Number(payload.rowNumber))) {
+    throw new Error('Fila no vàlida.');
+  }
 
   return withScriptLock_(() => {
     const table = getOwnerTable_();
+    let row = Number(payload.rowNumber) || 0;
+    if (payload.pis) {
+      const targetPis = formatPisCell_(payload.pis).toLowerCase();
+      const matched = table.rows.find(r => r.pis && r.pis.toLowerCase() === targetPis);
+      if (matched) row = matched.rowNumber;
+    }
+    if (!row) throw new Error('Propietari no trobat.');
 
     if (table.colMap['Rol'] !== undefined && payload.rol !== undefined) {
       table.sheet.getRange(row, table.colMap['Rol'] + 1).setValue(payload.rol);

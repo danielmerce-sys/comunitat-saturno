@@ -518,6 +518,7 @@ async function enterApp() {
       dashboard: all.dashboard,
       myflat: all.myflat,
       treasury: all.treasury,
+      currentQuotas: all.treasury ? { year: all.treasury.quotaYear, quotas: all.treasury.quotas } : null,
       meetings: all.meetings,
       works: all.works,
       services: all.services,
@@ -767,13 +768,14 @@ function renderDashboard_(res) {
             <span>${escapeHtml(s.pis || '')} · ${escapeHtml(s.nom || '')}</span>
             ${(() => {
               const myPis = String(s.pis || '').trim().toLowerCase();
-              const myQuota = (tr.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === myPis);
+              const cq = window.STATE.cache.currentQuotas || { year: tr.quotaYear, quotas: tr.quotas };
+              const myQuota = (cq.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === myPis);
               if (!myQuota) return '';
               const curQ = Math.floor(new Date().getMonth() / 3);
               const qIdxs = [0, 3, 6, 9].slice(0, curQ + 1);
               const unpaid = qIdxs.filter(i => !myQuota.months[i] || myQuota.months[i].val === '').length;
               return unpaid === 0
-                ? `<span class="badge badge-ok">${icon('check-circle')} ${escapeHtml(t('flatUpToDate'))} (20${escapeHtml(tr.quotaYear || getCurrentYearSuffix_())})</span>`
+                ? `<span class="badge badge-ok">${icon('check-circle')} ${escapeHtml(t('flatUpToDate'))} (20${escapeHtml(cq.year || getCurrentYearSuffix_())})</span>`
                 : `<span class="badge badge-warn">${icon('alert-circle')} ${unpaid} ${escapeHtml(t('flatPendingQuotas'))}</span>`;
             })()}
           </div>
@@ -835,7 +837,7 @@ function renderDashboard_(res) {
         <h3 style="margin:0;">${t('openTopics')} (${res.openTopicsCount})</h3>
         <button type="button" class="btn btn-sm" onclick="modalNewTopic()">${icon('plus')} ${escapeHtml(t('proposeTopic'))}</button>
       </div>
-      ${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>${t('colTitle')}</th><th>${t('colStatus')}</th><th>${t('colPriority')}</th>${s.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead><tbody>${res.topics.map(tp => `<tr><td><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td><td>${escapeHtml(tVal(tp.prioritat))}</td>${s.isBoard ? `<td style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditTopic(${tp.rowNumber}, 'dashboard')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteTopic(${tp.rowNumber}, 'dashboard')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>`}
+      ${res.topics.length === 0 ? '<p style="color:var(--muted);">—</p>' : `<div class="table-wrap"><table><thead><tr><th>${t('colTitle')}</th><th>${t('colStatus')}</th><th>${t('colPriority')}</th>${s.isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead><tbody>${res.topics.map(tp => `<tr><td><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td><td>${escapeHtml(tVal(tp.prioritat))}</td>${s.isBoard ? `<td style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" data-tid="${escapeHtml(tp.id || tp.rowNumber)}" onclick="modalEditTopic(this.dataset.tid, 'dashboard')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" data-tid="${escapeHtml(tp.id || tp.rowNumber)}" onclick="runDeleteTopic(this.dataset.tid, 'dashboard')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>`}
     </div>
 
     <div class="card">
@@ -887,7 +889,8 @@ async function loadMyFlat() {
 function renderMyFlat_(res) {
   const o = res.owner, r = res.resident;
   const tr = window.STATE.cache.treasury || {};
-  const myQuota = (tr.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === String(o.pis || '').trim().toLowerCase());
+  const cq = window.STATE.cache.currentQuotas || { year: tr.quotaYear, quotas: tr.quotas };
+  const myQuota = (cq.quotas || []).find(q => formatPis_(q.pis).toLowerCase() === String(o.pis || '').trim().toLowerCase());
   const myPisNorm = formatPis_(o.pis).toLowerCase();
   const myDerrames = (tr.derrames || [])
     .map(d => ({
@@ -907,7 +910,7 @@ function renderMyFlat_(res) {
     ${myQuota ? `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-          <h3 style="margin:0;">${escapeHtml(t('myQuotasTitle'))} (20${escapeHtml(tr.quotaYear || getCurrentYearSuffix_())})</h3>
+          <h3 style="margin:0;">${escapeHtml(t('myQuotasTitle'))} (20${escapeHtml(cq.year || getCurrentYearSuffix_())})</h3>
           <span class="badge badge-ok">Total: ${escapeHtml(myQuota.total || '0')} €</span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;">
@@ -1080,6 +1083,9 @@ async function loadTreasury(yr) {
   try {
     const res = await callApi('getTreasuryData', window.STATE.token, yr);
     window.STATE.cache.treasury = res;
+    if (res && res.quotaYear === getCurrentYearSuffix_()) {
+      window.STATE.cache.currentQuotas = { year: res.quotaYear, quotas: res.quotas };
+    }
     saveDataCache_();
     renderTreasury_(res);
   } catch (err) { onGasError(err); }
@@ -1905,16 +1911,17 @@ async function submitDerrama_(idDerrama) {
   }
 }
 
-async function deleteDerramaConfirm_(idDerrama) {
-  if (!confirm(t('deleteDerramaConfirm'))) return;
-  showToast(t('loading'));
-  try {
-    await callApi('deleteDerrama', window.STATE.token, idDerrama);
-    if (window._trDerramaId === idDerrama) window._trDerramaId = null;
-    invalidateCaches_(['dashboard']);
-    showToast(t('savedOk'), 'ok');
-    loadTreasury();
-  } catch (err) { onGasError(err); }
+function deleteDerramaConfirm_(idDerrama) {
+  openConfirmModal(t('deleteDerramaConfirm'), async () => {
+    showToast(t('loading'));
+    try {
+      await callApi('deleteDerrama', window.STATE.token, idDerrama);
+      if (window._trDerramaId === idDerrama) window._trDerramaId = null;
+      invalidateCaches_(['dashboard']);
+      showToast(t('savedOk'), 'ok');
+      loadTreasury();
+    } catch (err) { onGasError(err); }
+  });
 }
 
 async function quickMarkDerramaPaid_(idDerrama, pis, importAssignat) {
@@ -2454,7 +2461,7 @@ function renderMeetings_(res) {
         <div class="table-wrap" style="margin-top:10px;">
           <table class="mobile-cards">
             <thead><tr>${res.isBoard ? `<th style="width:32px;"></th>` : ''}<th>${escapeHtml(t('colTitle'))}</th><th>${escapeHtml(t('colProposedBy'))}</th><th>${escapeHtml(t('colPriority'))}</th><th>${escapeHtml(t('colStatus'))}</th>${res.isBoard ? `<th>${escapeHtml(t('colActions'))}</th>` : ''}</tr></thead>
-            <tbody>${topicsList.length === 0 ? `<tr><td colspan="${res.isBoard ? 6 : 4}" class="empty-state">—</td></tr>` : topicsList.map(tp => `<tr>${res.isBoard ? `<td data-label=""><input type="checkbox" class="mt-topic-select-cb" value="${escapeHtml(tp.id)}" ${tp.estat === 'Obert' ? 'checked' : ''} ${tp.estat === 'Resolt' ? 'disabled' : ''} aria-label="${escapeHtml(tp.titol)}"></td>` : ''}<td data-label="${escapeHtml(t('colTitle'))}"><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td data-label="${escapeHtml(t('colProposedBy'))}">${escapeHtml(tp.proposatPer)}</td><td data-label="${escapeHtml(t('colPriority'))}">${escapeHtml(tVal(tp.prioritat))}</td><td data-label="${escapeHtml(t('colStatus'))}"><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td>${res.isBoard ? `<td data-label="" style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteTopic(${tp.rowNumber}, 'meetings')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody>
+            <tbody>${topicsList.length === 0 ? `<tr><td colspan="${res.isBoard ? 6 : 4}" class="empty-state">—</td></tr>` : topicsList.map(tp => `<tr>${res.isBoard ? `<td data-label=""><input type="checkbox" class="mt-topic-select-cb" value="${escapeHtml(tp.id)}" ${tp.estat === 'Obert' ? 'checked' : ''} ${tp.estat === 'Resolt' ? 'disabled' : ''} aria-label="${escapeHtml(tp.titol)}"></td>` : ''}<td data-label="${escapeHtml(t('colTitle'))}"><strong>${escapeHtml(tp.titol)}</strong>${tp.detall ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(tp.detall)}</div>` : ''}</td><td data-label="${escapeHtml(t('colProposedBy'))}">${escapeHtml(tp.proposatPer)}</td><td data-label="${escapeHtml(t('colPriority'))}">${escapeHtml(tVal(tp.prioritat))}</td><td data-label="${escapeHtml(t('colStatus'))}"><span class="badge">${escapeHtml(tVal(tp.estat))}</span></td>${res.isBoard ? `<td data-label="" style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-icon" data-tid="${escapeHtml(tp.id || tp.rowNumber)}" onclick="modalEditTopic(this.dataset.tid, 'meetings')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" data-tid="${escapeHtml(tp.id || tp.rowNumber)}" onclick="runDeleteTopic(this.dataset.tid, 'meetings')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}</tr>`).join('')}</tbody>
           </table>
         </div>
       </div>`;
@@ -2700,13 +2707,19 @@ async function submitNewTopic() {
   }
 }
 
-function modalEditTopic(rowNumber, source) {
+function findTopicByIdOrRow_(list, idOrRow) {
+  const key = String(idOrRow || '');
+  return (list || []).find(x => (x.id && String(x.id) === key) || String(x.rowNumber) === key);
+}
+
+function modalEditTopic(idOrRow, source) {
   const mt = window.STATE.cache.meetings || {};
   const db = window.STATE.cache.dashboard || {};
-  const tp = (mt.topics || []).find(x => x.rowNumber === rowNumber) || (db.topics || []).find(x => x.rowNumber === rowNumber);
+  const tp = findTopicByIdOrRow_(mt.topics, idOrRow) || findTopicByIdOrRow_(db.topics, idOrRow);
   if (!tp) return;
+  const topicKey = tp.id || String(tp.rowNumber);
   openModal(t('editField'), `
-    <form onsubmit="event.preventDefault(); submitEditTopic(${rowNumber}, '${escapeHtml(source || 'meetings')}');">
+    <form onsubmit="event.preventDefault(); submitEditTopic('${escapeHtml(topicKey)}', '${escapeHtml(source || 'meetings')}');">
       <label for="m-tpe-titol">${escapeHtml(t('colTitle'))}</label><input id="m-tpe-titol" value="${escapeHtml(tp.titol)}" required>
       <label for="m-tpe-detall">${escapeHtml(t('detailLabel'))}</label><textarea id="m-tpe-detall" rows="3">${escapeHtml(tp.detall || '')}</textarea>
       <label for="m-tpe-prop">${escapeHtml(t('colProposedBy'))}</label><input id="m-tpe-prop" value="${escapeHtml(tp.proposatPer || '')}">
@@ -2736,9 +2749,13 @@ function modalEditTopic(rowNumber, source) {
     </form>`);
 }
 
-async function submitEditTopic(rowNumber, source) {
+async function submitEditTopic(idOrRow, source) {
+  const mt = window.STATE.cache.meetings || {};
+  const db = window.STATE.cache.dashboard || {};
+  const tp = findTopicByIdOrRow_(mt.topics, idOrRow) || findTopicByIdOrRow_(db.topics, idOrRow);
   const payload = {
-    rowNumber,
+    id: (tp && tp.id) || (String(idOrRow).startsWith('T-') ? String(idOrRow) : ''),
+    rowNumber: tp ? tp.rowNumber : Number(idOrRow) || 0,
     titol: document.getElementById('m-tpe-titol').value,
     detall: document.getElementById('m-tpe-detall').value,
     proposatPer: document.getElementById('m-tpe-prop').value,
@@ -2749,8 +2766,8 @@ async function submitEditTopic(rowNumber, source) {
   try {
     await callApi('savePendingTopic', window.STATE.token, payload);
     closeModal();
-    const applyTopic = (list) => (list || []).forEach(tp => {
-      if (tp.rowNumber === rowNumber) Object.assign(tp, payload);
+    const applyTopic = (list) => (list || []).forEach(item => {
+      if ((item.id && String(item.id) === String(idOrRow)) || String(item.rowNumber) === String(idOrRow)) Object.assign(item, payload);
     });
     if (window.STATE.cache.meetings) applyTopic(window.STATE.cache.meetings.topics);
     if (window.STATE.cache.dashboard) applyTopic(window.STATE.cache.dashboard.topics);
@@ -2765,13 +2782,14 @@ async function submitEditTopic(rowNumber, source) {
   }
 }
 
-function runDeleteTopic(rowNumber, source) {
+function runDeleteTopic(idOrRow, source) {
   openConfirmModal(t('confirmDelete'), async () => {
+    const match = (tp) => (tp.id && String(tp.id) === String(idOrRow)) || String(tp.rowNumber) === String(idOrRow);
     if (window.STATE.cache.meetings) {
-      window.STATE.cache.meetings.topics = (window.STATE.cache.meetings.topics || []).filter(tp => tp.rowNumber !== rowNumber);
+      window.STATE.cache.meetings.topics = (window.STATE.cache.meetings.topics || []).filter(tp => !match(tp));
     }
     if (window.STATE.cache.dashboard) {
-      window.STATE.cache.dashboard.topics = (window.STATE.cache.dashboard.topics || []).filter(tp => tp.rowNumber !== rowNumber);
+      window.STATE.cache.dashboard.topics = (window.STATE.cache.dashboard.topics || []).filter(tp => !match(tp));
       window.STATE.cache.dashboard.openTopicsCount = Math.max(0, (window.STATE.cache.dashboard.openTopicsCount || 1) - 1);
     }
     saveDataCache_();
@@ -2779,7 +2797,7 @@ function runDeleteTopic(rowNumber, source) {
     else if (window.STATE.cache.meetings) renderMeetings_(window.STATE.cache.meetings);
 
     try {
-      await callApi('deletePendingTopic', window.STATE.token, rowNumber);
+      await callApi('deletePendingTopic', window.STATE.token, idOrRow);
       showToast(t('savedOk'), 'ok');
       silentRefresh_(source === 'dashboard' ? 'dashboard' : 'meetings');
     } catch (err) { onGasError(err); }
@@ -3446,7 +3464,7 @@ function renderWorks_(res) {
         }).join('')}</div>` : '';
         const bankHtml = w.linkedBankTotal > 0 ? `<div style="color:var(--ok);font-size:12px;">${escapeHtml(t('bankPaidLabel'))}: ${escapeHtml(formatEur(w.linkedBankTotal))}</div>` : '';
         const isFocused = window._focusWorkId && window._focusWorkId === w.id;
-        return `<tr data-work-id="${escapeHtml(w.id)}" class="${isFocused ? 'row-highlight' : ''}"><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}${bankHtml}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(safeUrl_(w.enllac))}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" data-ent-type="Obra_Reforma" data-ent-id="${escapeHtml(w.id)}" data-ent-title="${escapeHtml(w.titol)}" onclick="modalEntityDocs(this.dataset.entType, this.dataset.entId, this.dataset.entTitle)">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" onclick="modalEditWork(${w.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" onclick="runDeleteWork(${w.rowNumber})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
+        return `<tr data-work-id="${escapeHtml(w.id)}" class="${isFocused ? 'row-highlight' : ''}"><td>${escapeHtml(w.any)}</td><td><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</td><td>${escapeHtml(w.proveidor)}</td><td>${escapeHtml(formatEur(w.pressupost))}${w.importFinal ? ` <div style="color:var(--muted);font-size:12px;">(${escapeHtml(formatEur(w.importFinal))})</div>` : ''}${bankHtml}</td><td><span class="badge ${isFinished(w) ? 'badge-ok' : 'badge-warn'}">${escapeHtml(tVal(w.estat))}</span></td><td style="white-space:nowrap;">${w.enllac ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(safeUrl_(w.enllac))}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" data-ent-type="Obra_Reforma" data-ent-id="${escapeHtml(w.id)}" data-ent-title="${escapeHtml(w.titol)}" onclick="modalEntityDocs(this.dataset.entType, this.dataset.entId, this.dataset.entTitle)">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" data-wid="${escapeHtml(w.id || w.rowNumber)}" onclick="modalEditWork(this.dataset.wid)" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" data-wid="${escapeHtml(w.id || w.rowNumber)}" onclick="runDeleteWork(this.dataset.wid)" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`}
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('worksDriveDocs')}</h3>${renderTree(res.driveTree)}</div>`;
@@ -3469,9 +3487,10 @@ function modalNewWork() {
   modalWorkForm_(null);
 }
 
-function modalEditWork(rowNumber) {
+function modalEditWork(idOrRow) {
   const wk = (window.STATE.cache.works && window.STATE.cache.works.works) || [];
-  const item = wk.find(w => w.rowNumber === rowNumber);
+  const key = String(idOrRow || '');
+  const item = wk.find(w => (w.id && String(w.id) === key) || String(w.rowNumber) === key);
   if (item) modalWorkForm_(item);
 }
 
@@ -3479,7 +3498,7 @@ function modalWorkForm_(w) {
   const isEdit = Boolean(w);
   const hasLinkedPoints = Boolean(w && w.linkedPoints && w.linkedPoints.length > 0);
   openModal(isEdit ? t('editField') : t('newWork'), `
-    <form onsubmit="event.preventDefault(); submitWork(${isEdit ? w.rowNumber : 'null'});">
+    <form onsubmit="event.preventDefault(); submitWork('${isEdit ? escapeHtml(w.id || w.rowNumber) : ''}');">
       <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px;">
         <div><label for="m-wk-any">${t('colYear')}</label><input id="m-wk-any" value="${escapeHtml(w ? w.any : String(new Date().getFullYear()))}" required></div>
         <div><label for="m-wk-est">${t('colStatus')}</label><select id="m-wk-est">
@@ -3506,9 +3525,13 @@ function modalWorkForm_(w) {
     </form>`);
 }
 
-async function submitWork(rowNumber) {
+async function submitWork(idOrRow) {
+  const wk = (window.STATE.cache.works && window.STATE.cache.works.works) || [];
+  const key = String(idOrRow || '');
+  const item = key ? wk.find(w => (w.id && String(w.id) === key) || String(w.rowNumber) === key) : null;
   const payload = {
-    rowNumber: rowNumber || undefined,
+    id: (item && item.id) || (key.startsWith('OBR-') ? key : undefined),
+    rowNumber: item ? item.rowNumber : (Number(key) || undefined),
     any: document.getElementById('m-wk-any').value,
     titol: document.getElementById('m-wk-titol').value,
     descripcio: document.getElementById('m-wk-desc').value,
@@ -3531,10 +3554,10 @@ async function submitWork(rowNumber) {
   }
 }
 
-function runDeleteWork(rowNumber) {
+function runDeleteWork(idOrRow) {
   openConfirmModal(t('confirmDelete'), async () => {
     try {
-      await callApi('deleteWorkItem', window.STATE.token, rowNumber);
+      await callApi('deleteWorkItem', window.STATE.token, idOrRow);
       showToast(t('savedOk'), 'ok');
       invalidateCaches_(['dashboard', 'meetings']);
       navigate('works', true);
@@ -3883,7 +3906,7 @@ function modalEditService(rowNumber, defaultSec) {
   const secLabel = (s) => s === 'Neteja' ? t('cleaningTitle') : (s === 'Assegurança' ? t('insuranceTitle') : s);
 
   openModal(title, `
-    <form onsubmit="event.preventDefault(); submitServiceEdit(${item ? item.rowNumber : 'null'});">
+    <form data-orig-sec="${escapeHtml(item ? item.seccio : '')}" data-orig-clau="${escapeHtml(item ? item.clau : '')}" onsubmit="event.preventDefault(); submitServiceEdit(${item ? item.rowNumber : 'null'}, this.dataset.origSec, this.dataset.origClau);">
       <label for="m-srv-sec">${t('sectionLabel')}</label>
       <select id="m-srv-sec">
         ${allSecs.map(s => `<option value="${escapeHtml(s)}" ${seccio === s ? 'selected' : ''}>${escapeHtml(secLabel(s))}</option>`).join('')}
@@ -3892,7 +3915,7 @@ function modalEditService(rowNumber, defaultSec) {
       <label for="m-srv-val">${t('valueLabel')}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
       <label for="m-srv-not">${t('colNotes')}</label><input id="m-srv-not" value="${escapeHtml(notes)}">
       <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
-        ${item ? `<button type="button" class="btn btn-sm btn-tonal-danger" onclick="deleteServiceField(${item.rowNumber})">${t('deleteBtn')}</button>` : '<span></span>'}
+        ${item ? `<button type="button" class="btn btn-sm btn-tonal-danger" data-orig-sec="${escapeHtml(item.seccio)}" data-orig-clau="${escapeHtml(item.clau)}" onclick="deleteServiceField(${item.rowNumber}, this.dataset.origSec, this.dataset.origClau)">${t('deleteBtn')}</button>` : '<span></span>'}
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
           <button type="submit" class="btn btn-primary">${t('save')}</button>
@@ -3912,14 +3935,14 @@ function deleteServiceSection(seccio) {
   });
 }
 
-async function submitServiceEdit(rowNumber) {
+async function submitServiceEdit(rowNumber, origSeccio, origClau) {
   const seccio = document.getElementById('m-srv-sec').value;
   const clau = document.getElementById('m-srv-clau').value.trim();
   const valor = document.getElementById('m-srv-val').value;
   const notes = document.getElementById('m-srv-not').value;
   setModalBusy(true);
   try {
-    await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, valor, notes, seccio, clau, false);
+    await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, valor, notes, seccio, clau, false, origSeccio || '', origClau || '');
     closeModal();
     invalidateCaches_(['dashboard']);
     showToast(t('savedOk'), 'ok');
@@ -3930,10 +3953,10 @@ async function submitServiceEdit(rowNumber) {
   }
 }
 
-function deleteServiceField(rowNumber) {
+function deleteServiceField(rowNumber, origSeccio, origClau) {
   openConfirmModal(t('confirmDelete'), async () => {
     try {
-      await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, '', '', '', '', true);
+      await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, '', '', '', '', true, origSeccio || '', origClau || '');
       invalidateCaches_(['dashboard']);
       showToast(t('savedOk'), 'ok');
       navigate('services', true);
@@ -4024,7 +4047,7 @@ function renderAdmin_(res) {
       const rHtml = (!isSameAsOwner && (rName || r.telefon || r.correu))
         ? `<div>${rName ? `<strong>${escapeHtml(rName)}</strong>` : ''}${r.telefon ? `<div><a href="tel:${escapeHtml(rTel)}">${escapeHtml(r.telefon)}</a></div>` : ''}${r.correu ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(r.correu)}</div>` : ''}</div>`
         : '—';
-      return `<tr><td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(o.pis)}</strong></td><td data-label="${escapeHtml(t('name'))}">${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td data-label="${escapeHtml(t('email'))}">${escapeHtml(o.correu)}</td><td data-label="${escapeHtml(t('phone'))}">${o.telefon ? `<a href="tel:${escapeHtml(o.telefon.replace(/\s+/g, ''))}">${escapeHtml(o.telefon)}</a>` : '—'}</td><td data-label="${escapeHtml(t('residentCol'))}">${rHtml}</td><td data-label="${escapeHtml(t('colRole'))}"><select aria-label="Rol ${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td data-label="PIN">${o.hasPin ? icon('check-circle') : '—'}</td><td data-label="${escapeHtml(t('activeUserLabel'))}"><span class="badge ${isAct ? 'badge-ok' : 'badge-danger'}">${escapeHtml(tVal(isAct ? 'Sí' : 'No'))}</span></td><td data-label="" style="white-space:nowrap;display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditOwner(${o.rowNumber})" aria-label="${escapeHtml(t('editOwnerTitle'))}">${icon('edit')}</button><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">${icon('lock')} ${t('setPinBtn')}</button></td></tr>`;
+      return `<tr><td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(o.pis)}</strong></td><td data-label="${escapeHtml(t('name'))}">${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td data-label="${escapeHtml(t('email'))}">${escapeHtml(o.correu)}</td><td data-label="${escapeHtml(t('phone'))}">${o.telefon ? `<a href="tel:${escapeHtml(o.telefon.replace(/\s+/g, ''))}">${escapeHtml(o.telefon)}</a>` : '—'}</td><td data-label="${escapeHtml(t('residentCol'))}">${rHtml}</td><td data-label="${escapeHtml(t('colRole'))}"><select aria-label="Rol ${escapeHtml(o.pis)}" data-pis="${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value, this.dataset.pis)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td data-label="PIN">${o.hasPin ? icon('check-circle') : '—'}</td><td data-label="${escapeHtml(t('activeUserLabel'))}"><span class="badge ${isAct ? 'badge-ok' : 'badge-danger'}">${escapeHtml(tVal(isAct ? 'Sí' : 'No'))}</span></td><td data-label="" style="white-space:nowrap;display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditOwner(${o.rowNumber})" aria-label="${escapeHtml(t('editOwnerTitle'))}">${icon('edit')}</button><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">${icon('lock')} ${t('setPinBtn')}</button></td></tr>`;
     }).join('')}
     </tbody></table></div></div>`;
 }
@@ -4075,8 +4098,11 @@ function modalEditOwner(rowNumber) {
 }
 
 async function submitEditOwner(rowNumber) {
+  const owners = (window.STATE.cache.admin && window.STATE.cache.admin.owners) || [];
+  const o = owners.find(x => x.rowNumber === rowNumber);
   const payload = {
     rowNumber,
+    pis: o ? o.pis : undefined,
     correu: document.getElementById('m-adm-email').value.trim(),
     telefon: document.getElementById('m-adm-tel').value.trim(),
     rol: document.getElementById('m-adm-rol').value,
@@ -4101,11 +4127,11 @@ async function submitEditOwner(rowNumber) {
   }
 }
 
-async function changeRole(rowNumber, rol) {
+async function changeRole(rowNumber, rol, pis) {
   try {
-    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, rol });
+    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, pis, rol });
     const owners = (window.STATE.cache.admin && window.STATE.cache.admin.owners) || [];
-    const target = owners.find(x => x.rowNumber === rowNumber);
+    const target = owners.find(x => (pis && x.pis === pis) || x.rowNumber === rowNumber);
     if (target) target.rol = rol;
     invalidateCaches_(['myflat']);
     showToast(t('savedOk'), 'ok');
@@ -4124,10 +4150,12 @@ function modalResetPin(rowNumber) {
 }
 
 async function submitResetPin(rowNumber) {
+  const owners = (window.STATE.cache.admin && window.STATE.cache.admin.owners) || [];
+  const o = owners.find(x => x.rowNumber === rowNumber);
   const resetPin = document.getElementById('m-adm-pin').value.trim();
   setModalBusy(true);
   try {
-    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, resetPin });
+    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, pis: o ? o.pis : undefined, resetPin });
     closeModal();
     if (window.STATE.session && window.STATE.session.rowNumber === rowNumber) {
       window.STATE.session.hasPin = true;
