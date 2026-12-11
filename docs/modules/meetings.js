@@ -378,6 +378,11 @@ function renderMeetings_(res) {
         </div>`;
     }).join('');
 
+    const otherAndNotices = (res.altresDocs || []).concat(res.comunicats || []);
+    const noticesHtml = otherAndNotices.length === 0
+      ? '<div class="empty-state">—</div>'
+      : `<div class="doc-list" style="margin-bottom:0;">${otherAndNotices.map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>`;
+
     tabHtml = guideHtml + `
       <div class="card">
         <h3 style="margin-top:0;">${escapeHtml(t('convAndActes'))} (Drive)</h3>
@@ -385,7 +390,7 @@ function renderMeetings_(res) {
       </div>
       <div class="card">
         <h3 style="margin-top:0;">${escapeHtml(t('noticesAndRules'))}</h3>
-        <div class="doc-list" style="margin-bottom:0;">${(res.altresDocs || []).concat(res.comunicats || []).map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>
+        ${noticesHtml}
       </div>`;
   }
 
