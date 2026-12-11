@@ -514,7 +514,7 @@ Deno.serve(async (req: Request) => {
 
       if (target.mimeType === "application/vnd.google-apps.document") {
         const expRes = await fetchWithTimeout(
-          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text%2Fplain`,
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text%2Fhtml`,
           { headers: { Authorization: `Bearer ${accessToken}` } }
         );
         if (!expRes.ok) {
@@ -523,7 +523,7 @@ Deno.serve(async (req: Request) => {
         const content = await expRes.text();
         return jsonRes({
           ok: true,
-          kind: "text",
+          kind: "html",
           id: target.id,
           name: target.name,
           mimeType: target.mimeType,

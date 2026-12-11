@@ -35,11 +35,17 @@ function isRuleHeadingLine_(line) {
     (s === s.toUpperCase() && /[A-ZÀ-Ü]/.test(s) && s.length >= 4);
 }
 
+function formatInlineMarkdown_(text) {
+  return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+
 function formatReglamentTextHtml_(text, query) {
   const q = String(query || '').trim().toLowerCase();
   const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
   const blocks = [];
   let para = [];
+  let listType = null;
+  let listItems = [];
 
   const flushPara = () => {
     if (!para.length) return;
@@ -47,30 +53,130 @@ function formatReglamentTextHtml_(text, query) {
     para = [];
     if (!joined) return;
     if (q && !joined.toLowerCase().includes(q)) return;
-    blocks.push(`<p>${escapeHtml(joined)}</p>`);
+    blocks.push(`<p>${formatInlineMarkdown_(joined)}</p>`);
+  };
+
+  const flushList = () => {
+    if (!listItems.length) { listType = null; return; }
+    const filtered = q ? listItems.filter(it => it.toLowerCase().includes(q)) : listItems;
+    if (filtered.length) {
+      const tag = listType === 'ol' ? 'ol' : 'ul';
+      blocks.push(`<${tag}>${filtered.map(it => `<li>${formatInlineMarkdown_(it)}</li>`).join('')}</${tag}>`);
+    }
+    listItems = [];
+    listType = null;
   };
 
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) {
       flushPara();
+      flushList();
       continue;
     }
-    if (isRuleHeadingLine_(line)) {
+    const ulMatch = line.match(/^[-•*]\s+(.+)$/);
+    const olMatch = !ulMatch && line.match(/^(\d+[.)]|[a-z][.)])\s+(.+)$/i);
+    if (ulMatch) {
       flushPara();
+      if (listType && listType !== 'ul') flushList();
+      listType = 'ul';
+      listItems.push(ulMatch[1]);
+    } else if (olMatch && !isRuleHeadingLine_(line)) {
+      flushPara();
+      if (listType && listType !== 'ol') flushList();
+      listType = 'ol';
+      listItems.push(olMatch[2]);
+    } else if (isRuleHeadingLine_(line)) {
+      flushPara();
+      flushList();
       if (!q || line.toLowerCase().includes(q)) {
-        blocks.push(`<h4 class="rules-heading">${escapeHtml(line)}</h4>`);
+        blocks.push(`<h4 class="rules-heading">${formatInlineMarkdown_(line)}</h4>`);
       }
     } else {
+      flushList();
       para.push(line);
     }
   }
   flushPara();
+  flushList();
 
   if (blocks.length === 0) {
     return `<div class="empty-state">${escapeHtml(t('noRulesDocs'))}</div>`;
   }
   return `<div class="rules-reader-body">${blocks.join('')}</div>`;
+}
+
+function sanitizeGoogleDocHtml_(rawHtml, query) {
+  const q = String(query || '').trim().toLowerCase();
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(String(rawHtml || ''), 'text/html');
+
+  const boldClasses = new Set();
+  const italicClasses = new Set();
+  doc.querySelectorAll('style').forEach(st => {
+    const css = st.textContent || '';
+    const re = /\.([a-zA-Z0-9_-]+)\s*\{([^}]*)\}/g;
+    let m;
+    while ((m = re.exec(css)) !== null) {
+      const cls = m[1];
+      const decl = m[2];
+      if (/font-weight\s*:\s*(bold|[6-9]00)/i.test(decl)) boldClasses.add(cls);
+      if (/font-style\s*:\s*italic/i.test(decl)) italicClasses.add(cls);
+    }
+  });
+
+  function sanitizeNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return escapeHtml(node.nodeValue || '');
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+    const tag = node.tagName.toLowerCase();
+    if (['script', 'style', 'iframe', 'object', 'embed', 'meta', 'link', 'title'].includes(tag)) {
+      return '';
+    }
+
+    const inner = Array.from(node.childNodes).map(sanitizeNode).join('');
+    if (!inner.trim() && tag !== 'br') return '';
+
+    const style = node.getAttribute('style') || '';
+    const clsList = Array.from(node.classList || []);
+    const isBold = tag === 'b' || tag === 'strong' ||
+      /font-weight\s*:\s*(bold|[6-9]00)/i.test(style) ||
+      clsList.some(c => boldClasses.has(c));
+    const isItalic = tag === 'i' || tag === 'em' ||
+      /font-style\s*:\s*italic/i.test(style) ||
+      clsList.some(c => italicClasses.has(c));
+
+    if (tag === 'br') return '<br>';
+    if (/^h[1-6]$/.test(tag)) return `<h4 class="rules-heading">${inner}</h4>`;
+    if (tag === 'ul' || tag === 'ol' || tag === 'li' || tag === 'p') {
+      return `<${tag}>${inner}</${tag}>`;
+    }
+    if (tag === 'div') {
+      return `<p>${inner}</p>`;
+    }
+
+    let out = inner;
+    if (isBold) out = `<strong>${out}</strong>`;
+    if (isItalic) out = `<em>${out}</em>`;
+    return out;
+  }
+
+  const parts = [];
+  Array.from(doc.body.childNodes).forEach(child => {
+    if (q) {
+      const txt = (child.textContent || '').toLowerCase();
+      if (!txt.includes(q)) return;
+    }
+    const html = sanitizeNode(child);
+    if (html && html.trim()) parts.push(html);
+  });
+
+  if (parts.length === 0) {
+    return `<div class="empty-state">${escapeHtml(t('noRulesDocs'))}</div>`;
+  }
+  return `<div class="rules-reader-body">${parts.join('')}</div>`;
 }
 
 function revokeRulesBlobUrl_() {
@@ -87,6 +193,11 @@ function renderReglamentContent_(doc) {
 
   if (!doc) {
     host.innerHTML = `<div class="empty-state">${escapeHtml(t('docReadError'))}</div>`;
+    return;
+  }
+
+  if (doc.kind === 'html') {
+    host.innerHTML = sanitizeGoogleDocHtml_(doc.content || '', window._rulesSearch || '');
     return;
   }
 
@@ -146,7 +257,7 @@ function filterRulesReader_() {
   const input = document.getElementById('rules-search-input');
   window._rulesSearch = input ? input.value : '';
   const doc = window._selectedRuleFileId ? window._rulesDocCache[window._selectedRuleFileId] : null;
-  if (doc && doc.kind === 'text') {
+  if (doc && (doc.kind === 'text' || doc.kind === 'html')) {
     renderReglamentContent_(doc);
   }
 }
@@ -204,7 +315,7 @@ function renderRules_(res) {
   }
   const activeFile = files.find(f => f.id === window._selectedRuleFileId) || null;
   const activeCachedDoc = activeFile ? window._rulesDocCache[activeFile.id] : null;
-  const showSearch = !activeCachedDoc || activeCachedDoc.kind === 'text';
+  const showSearch = !activeCachedDoc || activeCachedDoc.kind === 'text' || activeCachedDoc.kind === 'html';
 
   const fileTabsHtml = files.length > 1
     ? `<div class="filter-pills" style="margin-bottom:12px;">${files.map(f => `<button type="button" class="pill-btn ${activeFile && activeFile.id === f.id ? 'active' : ''}" data-id="${escapeHtml(f.id)}" onclick="selectRulesFile_(this.dataset.id)">${icon('file')} ${escapeHtml(f.name)}</button>`).join('')}</div>`
