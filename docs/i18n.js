@@ -1,7 +1,7 @@
 const I18N = {
   ca: {
     appTitle: 'Comunitat Saturno',
-    appSub: 'Camí Nou, 14 · Caldes d\'Estrac',
+    appSub: 'Camí Nou, 14 · Caldes d\'Estrac · CIF H59118687',
     loginTitle: 'Accés al Portal de Veïns',
     loginSub: 'Consulta les teves quotes, actes i el saldo de la comunitat.',
     email: 'Correu electrònic',
@@ -414,7 +414,7 @@ const I18N = {
   },
   es: {
     appTitle: 'Comunitat Saturno',
-    appSub: 'Camí Nou, 14 · Caldes d\'Estrac',
+    appSub: 'Camí Nou, 14 · Caldes d\'Estrac · CIF H59118687',
     loginTitle: 'Acceso al Portal de Vecinos',
     loginSub: 'Consulta tus cuotas, actas y el saldo de la comunidad.',
     email: 'Correo electrónico',

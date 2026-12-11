@@ -698,7 +698,11 @@ function printActa(idReunio) {
   <div class="hdr">
     <div>
       <div style="font-size:18px;font-weight:800;color:#0b57d0;">Comunitat de Propietaris Saturno</div>
-      <div style="font-size:12px;color:#475569;">Camí Nou, 14 · Caldes d'Estrac · CIF H59118687</div>
+      <div style="font-size:12px;color:#475569;">${escapeHtml((() => {
+        const c = window.STATE && window.STATE.cache && window.STATE.cache.dashboard && window.STATE.cache.dashboard.community;
+        const parts = c ? [c.address, c.cif ? `CIF ${c.cif}` : ''].filter(Boolean) : [];
+        return parts.length > 0 ? parts.join(' · ') : 'Camí Nou, 14 · Caldes d\'Estrac · CIF H59118687';
+      })())}</div>
     </div>
     <div style="text-align:right;">
       <div style="font-size:16px;font-weight:700;">ACTA (${escapeHtml(tVal(r.tipus))})</div>

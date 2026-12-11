@@ -17,6 +17,15 @@ async function loadDashboard() {
 
 function renderDashboard_(res) {
   const s = window.STATE.session || {};
+  const topbarTitleEl = document.querySelector('.topbar-title');
+  const topbarSubEl = document.querySelector('.topbar-sub');
+  if (res && res.community) {
+    if (topbarTitleEl && res.community.name) topbarTitleEl.textContent = res.community.name;
+    if (topbarSubEl) {
+      const subParts = [res.community.address, res.community.cif ? `CIF ${res.community.cif}` : ''].filter(Boolean);
+      if (subParts.length > 0) topbarSubEl.textContent = subParts.join(' · ');
+    }
+  }
   const tr = window.STATE.cache.treasury || {};
   const mt = window.STATE.cache.meetings || {};
   const wk = window.STATE.cache.works || {};

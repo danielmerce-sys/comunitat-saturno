@@ -11,6 +11,41 @@ let _driveDocsCache = null;
 let _driveDocsPromise = null;
 let _profileCache = null;
 let _profilePromise = null;
+let _communityInfoCache = null;
+
+const DEFAULT_COMMUNITY_INFO = {
+  name: 'Comunitat Saturno',
+  address: 'Camí Nou, 14 · Caldes d\'Estrac',
+  cif: 'H59118687',
+  iban: 'ES47 2100 0543 7902 0011 8898'
+};
+
+function resolveCommunityInfo_(raw) {
+  return { ...DEFAULT_COMMUNITY_INFO, ...(raw && typeof raw === 'object' ? raw : {}) };
+}
+
+function formatCommunityHeaderLine_(info) {
+  const c = resolveCommunityInfo_(info);
+  return [c.name, c.address, c.cif ? `CIF ${c.cif}` : ''].filter(Boolean).join(' · ');
+}
+
+async function getCommunityInfo_() {
+  if (_communityInfoCache) return _communityInfoCache;
+  try {
+    const { data, error } = await getSupabase()
+      .from('comunitat_config')
+      .select('value')
+      .eq('key', 'community_info')
+      .maybeSingle();
+    if (!error && data && data.value) {
+      _communityInfoCache = resolveCommunityInfo_(data.value);
+      return _communityInfoCache;
+    }
+  } catch (err) {
+    console.warn('[CommunityInfo]', err);
+  }
+  return resolveCommunityInfo_(null);
+}
 
 function clearProfileCache_() {
   _profileCache = null;
@@ -482,9 +517,11 @@ const SUPABASE_ACTIONS = {
 
     const pendingReview = (movs || []).filter(m => String(m.estat_conciliacio || '').toLowerCase().includes('pendent')).length;
 
+    _communityInfoCache = resolveCommunityInfo_(cfg.community_info);
+
     return {
       ok: true,
-      community: cfg.community_info || { name: 'Comunitat Saturno' },
+      community: _communityInfoCache,
       bank: {
         saldo: latestSaldo,
         lastDate: (movs && movs[0]) ? movs[0].data : '',
@@ -608,12 +645,15 @@ const SUPABASE_ACTIONS = {
   },
 
   async createCorrentPagamentCertificat() {
-    const data = await SUPABASE_ACTIONS.getMyProfile();
+    const [data, community] = await Promise.all([
+      SUPABASE_ACTIONS.getMyProfile(),
+      getCommunityInfo_()
+    ]);
     const today = new Date().toLocaleDateString('ca-ES');
     const fullName = `${data.owner.nom} ${data.owner.cognoms}`.trim();
     const alCorrent = data.quarters.unpaidToDate === 0 && data.derrames.every(d => d.estat === 'Pagat' || d.estat === 'Exempt');
     openPrintableDocument_(`Certificat_${data.owner.pis}`, `
-      <h2>Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac · CIF H59118687</h2>
+      <h2>${escapeHtml(formatCommunityHeaderLine_(community))}</h2>
       <h1>CERTIFICAT D'ESTAT DE PAGAMENTS</h1>
       <div class="meta">
         <strong>Propietari/ària:</strong> ${escapeHtml(fullName)}<br>
@@ -1404,9 +1444,10 @@ const SUPABASE_ACTIONS = {
         </div>`
       : '';
 
+    const community = await getCommunityInfo_();
     const htmlContent = `
       <div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.5;">
-        <p style="font-size:12px;color:#64748b;margin-bottom:4px;">Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac</p>
+        <p style="font-size:12px;color:#64748b;margin-bottom:4px;">${escapeHtml(formatCommunityHeaderLine_(community))}</p>
         <h1 style="margin:0 0 12px;">CONVOCATÒRIA DE JUNTA ${escapeHtml((m.tipus || 'ORDINÀRIA').toUpperCase())}</h1>
         ${rectBanner}
         <p><strong>Data:</strong> ${escapeHtml(m.data)} · <strong>Hora:</strong> ${escapeHtml(m.hora || '19:00h')} · <strong>Lloc:</strong> ${escapeHtml(m.lloc || 'Comunitat Saturno')}</p>
@@ -1529,9 +1570,10 @@ const SUPABASE_ACTIONS = {
       ? `${m.data} - Acta (${m.tipus || 'Ordinària'})`
       : `${m.data} - Acta (${m.tipus || 'Ordinària'}) Esborrany`;
 
+    const community = await getCommunityInfo_();
     const htmlContent = `
       <div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.5;">
-        <p style="font-size:12px;color:#64748b;margin-bottom:4px;">Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac</p>
+        <p style="font-size:12px;color:#64748b;margin-bottom:4px;">${escapeHtml(formatCommunityHeaderLine_(community))}</p>
         <h1 style="margin:0 0 12px;">ACTA DE REUNIÓ ${escapeHtml((m.tipus || 'ORDINÀRIA').toUpperCase())}${isFinal ? '' : ' (ESBORRANY)'}</h1>
         <p><strong>Data:</strong> ${escapeHtml(m.data)} · <strong>Hora:</strong> ${escapeHtml(m.hora || '19:00h')} · <strong>Lloc:</strong> ${escapeHtml(m.lloc || 'Comunitat Saturno')}</p>
         <p><strong>Assistents:</strong> ${escapeHtml(assistentsStr)}</p>
