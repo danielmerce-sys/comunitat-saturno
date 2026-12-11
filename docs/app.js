@@ -222,6 +222,39 @@ function togglePinVisibility(inputId, btn) {
   }
 }
 
+/**
+ * Validates two password fields in real time, updating invalid/valid classes and an inline hint.
+ * @returns {boolean} True when both are empty or valid and matching.
+ */
+function validatePasswordPair(id1, id2, hintId) {
+  const inp1 = document.getElementById(id1);
+  const inp2 = document.getElementById(id2);
+  const hint = document.getElementById(hintId);
+  if (!inp1 || !inp2) return true;
+  const v1 = inp1.value;
+  const v2 = inp2.value;
+  const tooShort = v1.length > 0 && v1.length < 6;
+  const mismatch = v2.length > 0 && v1 !== v2;
+  const isOk = v1.length >= 6 && v1 === v2;
+
+  inp1.classList.toggle('is-invalid', tooShort);
+  inp1.classList.toggle('is-valid', isOk);
+  inp1.setAttribute('aria-invalid', String(tooShort));
+
+  inp2.classList.toggle('is-invalid', mismatch);
+  inp2.classList.toggle('is-valid', isOk);
+  inp2.setAttribute('aria-invalid', String(mismatch));
+
+  if (hint) {
+    let msg = '';
+    if (mismatch) msg = t('passwordMismatch');
+    else if (tooShort) msg = t('passwordTooShort');
+    hint.textContent = msg;
+    hint.classList.toggle('is-error', Boolean(msg));
+  }
+  return !tooShort && !mismatch;
+}
+
 function openModal(title, htmlBody, isLarge) {
   window._lastFocusedEl = document.activeElement;
   document.getElementById('modal-title').textContent = title;
@@ -302,7 +335,7 @@ function openGeneratedDocModal(title, url, docName) {
     ${docName ? `<p style="font-weight:600;margin-bottom:16px;">${escapeHtml(docName)}</p>` : ''}
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
       <button type="button" class="btn" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
-      <a class="btn btn-primary" href="${escapeHtml(url)}" target="_blank" rel="noopener" onclick="setTimeout(closeModal, 150)">${icon('external-link')} ${escapeHtml(t('openDocBtn'))}</a>
+      <a class="btn btn-primary" href="${escapeHtml(safeUrl_(url))}" target="_blank" rel="noopener" onclick="setTimeout(closeModal, 150)">${icon('external-link')} ${escapeHtml(t('openDocBtn'))}</a>
     </div>`);
 }
 
@@ -460,25 +493,70 @@ window.addEventListener('hashchange', function() {
   }
 });
 
-window.addEventListener('DOMContentLoaded', function() {
+window.addEventListener('unhandledrejection', function(e) {
+  console.error('[UnhandledRejection]', e.reason);
+});
+
+window.addEventListener('error', function(e) {
+  console.error('[GlobalError]', e.error || e.message);
+});
+
+window.addEventListener('DOMContentLoaded', async function() {
   try {
     const savedEmail = localStorage.getItem('cs_email');
     if (savedEmail) document.getElementById('login-email').value = savedEmail;
+
+    const sb = typeof getSupabase === 'function' ? getSupabase() : null;
+    if (!sb) return;
+
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'TOKEN_REFRESHED' && session && session.access_token) {
+        window.STATE.token = session.access_token;
+        if (window.STATE.session) {
+          try { localStorage.setItem('cs_sess', JSON.stringify({ token: session.access_token, session: window.STATE.session })); } catch (_e) {}
+        }
+      } else if (event === 'SIGNED_OUT') {
+        if (window.STATE.token) doLogout();
+      }
+    });
+
+    const { data } = await sb.auth.getSession();
+    const activeSession = data && data.session;
+    if (!activeSession || !activeSession.access_token) {
+      try {
+        localStorage.removeItem('cs_sess');
+        localStorage.removeItem('cs_data_cache');
+      } catch (_e) {}
+      return;
+    }
+
     const rawSess = localStorage.getItem('cs_sess');
     if (rawSess) {
       const parsed = JSON.parse(rawSess);
-      if (parsed && parsed.token && parsed.session) {
-        window.STATE.token = parsed.token;
+      if (parsed && parsed.session) {
+        window.STATE.token = activeSession.access_token;
         window.STATE.session = parsed.session;
         window.STATE.lang = parsed.session.idioma || 'ca';
         const rawCache = localStorage.getItem('cs_data_cache');
         if (rawCache) {
-          try { window.STATE.cache = JSON.parse(rawCache) || {}; } catch (e) {}
+          try { window.STATE.cache = JSON.parse(rawCache) || {}; } catch (_e) {}
         }
         enterApp();
+        return;
       }
     }
-  } catch (e) {}
+
+    if (typeof getCurrentSessionProfile === 'function') {
+      const prof = await getCurrentSessionProfile(true);
+      window.STATE.token = activeSession.access_token;
+      window.STATE.session = prof;
+      window.STATE.lang = prof.idioma || 'ca';
+      try { localStorage.setItem('cs_sess', JSON.stringify({ token: activeSession.access_token, session: prof })); } catch (_e) {}
+      enterApp();
+    }
+  } catch (e) {
+    console.warn('[SessionInit]', e);
+  }
 });
 
 function switchAppLang(lang) {
@@ -568,14 +646,15 @@ function openMandatoryPasswordModal_() {
     <form onsubmit="event.preventDefault(); submitMandatoryPassword();">
       <label for="m-pw-1">${escapeHtml(t('newPasswordLabel'))}</label>
       <div class="input-pass-wrap">
-        <input id="m-pw-1" type="password" minlength="6" autocomplete="new-password" required>
+        <input id="m-pw-1" type="password" minlength="6" autocomplete="new-password" oninput="validatePasswordPair('m-pw-1', 'm-pw-2', 'm-pw-hint')" required>
         <button type="button" class="toggle-pass" onclick="togglePinVisibility('m-pw-1', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
       </div>
       <label for="m-pw-2">${escapeHtml(t('confirmPasswordLabel'))}</label>
       <div class="input-pass-wrap">
-        <input id="m-pw-2" type="password" minlength="6" autocomplete="new-password" required>
+        <input id="m-pw-2" type="password" minlength="6" autocomplete="new-password" oninput="validatePasswordPair('m-pw-1', 'm-pw-2', 'm-pw-hint')" required>
         <button type="button" class="toggle-pass" onclick="togglePinVisibility('m-pw-2', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
       </div>
+      <div id="m-pw-hint" class="field-hint" role="status" aria-live="polite"></div>
       <div style="display:flex;justify-content:flex-end;margin-top:8px;">
         <button type="submit" class="btn btn-primary">${escapeHtml(t('save'))}</button>
       </div>

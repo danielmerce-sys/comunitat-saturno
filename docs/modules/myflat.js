@@ -98,18 +98,19 @@ function renderMyFlat_(res) {
             <div>
               <label for="pf-pin">${t('newPin')}</label>
               <div class="input-pass-wrap">
-                <input id="pf-pin" type="password" minlength="6" autocomplete="new-password" placeholder="••••••">
+                <input id="pf-pin" type="password" minlength="6" autocomplete="new-password" placeholder="••••••" oninput="validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint')">
                 <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
               </div>
             </div>
             <div>
               <label for="pf-pin-2">${t('confirmPasswordLabel')}</label>
               <div class="input-pass-wrap">
-                <input id="pf-pin-2" type="password" minlength="6" autocomplete="new-password" placeholder="••••••">
+                <input id="pf-pin-2" type="password" minlength="6" autocomplete="new-password" placeholder="••••••" oninput="validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint')">
                 <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin-2', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
               </div>
             </div>
           </div>
+          <div id="pf-pin-hint" class="field-hint" role="status" aria-live="polite"></div>
         </div>
         <div class="fitxa-actions">
           <button type="submit" id="btn-save-myflat" class="btn btn-primary">${t('save')}</button>
@@ -171,11 +172,14 @@ async function saveMyFlat(form) {
   const newPin = document.getElementById('pf-pin').value;
   const newPin2 = document.getElementById('pf-pin-2').value;
   if (newPin || newPin2) {
+    validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint');
     if (newPin.length < 6) {
+      document.getElementById('pf-pin').focus();
       showToast(t('passwordTooShort'), 'error');
       return;
     }
     if (newPin !== newPin2) {
+      document.getElementById('pf-pin-2').focus();
       showToast(t('passwordMismatch'), 'error');
       return;
     }
@@ -193,6 +197,7 @@ async function saveMyFlat(form) {
     }
     document.getElementById('pf-pin').value = '';
     document.getElementById('pf-pin-2').value = '';
+    validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint');
     if (window.STATE.session) {
       window.STATE.session.nom = nom;
       window.STATE.session.cognoms = cognoms;
