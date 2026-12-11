@@ -93,25 +93,6 @@ function renderMyFlat_(res) {
           <div><label for="pf-tel">${t('phone')}</label><input id="pf-tel" type="tel" value="${escapeHtml(o.telefon)}"></div>
           <div><label for="pf-email">${t('email')}</label><input id="pf-email" value="${escapeHtml(o.correu || (window.STATE.session && window.STATE.session.email) || '')}" disabled></div>
         </div>
-        <div class="fitxa-section">
-          <div class="fitxa-grid">
-            <div>
-              <label for="pf-pin">${t('newPin')}</label>
-              <div class="input-pass-wrap">
-                <input id="pf-pin" type="password" minlength="6" autocomplete="new-password" placeholder="••••••" oninput="validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint')">
-                <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
-              </div>
-            </div>
-            <div>
-              <label for="pf-pin-2">${t('confirmPasswordLabel')}</label>
-              <div class="input-pass-wrap">
-                <input id="pf-pin-2" type="password" minlength="6" autocomplete="new-password" placeholder="••••••" oninput="validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint')">
-                <button type="button" class="toggle-pass" onclick="togglePinVisibility('pf-pin-2', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
-              </div>
-            </div>
-          </div>
-          <div id="pf-pin-hint" class="field-hint" role="status" aria-live="polite"></div>
-        </div>
         <div class="fitxa-actions">
           <button type="submit" id="btn-save-myflat" class="btn btn-primary">${t('save')}</button>
           <button type="button" class="btn" onclick="generateMyCert(this)">${icon('file')} ${t('downloadCert')}</button>
@@ -169,21 +150,6 @@ async function saveMyFlat(form) {
   const nom = document.getElementById('pf-nom').value.trim();
   const cognoms = document.getElementById('pf-cognoms').value.trim();
   const telefon = document.getElementById('pf-tel').value.trim();
-  const newPin = document.getElementById('pf-pin').value;
-  const newPin2 = document.getElementById('pf-pin-2').value;
-  if (newPin || newPin2) {
-    validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint');
-    if (newPin.length < 6) {
-      document.getElementById('pf-pin').focus();
-      showToast(t('passwordTooShort'), 'error');
-      return;
-    }
-    if (newPin !== newPin2) {
-      document.getElementById('pf-pin-2').focus();
-      showToast(t('passwordMismatch'), 'error');
-      return;
-    }
-  }
   const btn = document.getElementById('btn-save-myflat');
   if (btn) { btn.disabled = true; btn.textContent = t('saving'); }
   try {
@@ -192,22 +158,10 @@ async function saveMyFlat(form) {
       cognoms,
       telefon
     });
-    if (newPin) {
-      await callApi('setMyPassword', window.STATE.token, newPin);
-    }
-    document.getElementById('pf-pin').value = '';
-    document.getElementById('pf-pin-2').value = '';
-    validatePasswordPair('pf-pin', 'pf-pin-2', 'pf-pin-hint');
     if (window.STATE.session) {
       window.STATE.session.nom = nom;
       window.STATE.session.cognoms = cognoms;
-      if (newPin) {
-        window.STATE.session.hasPin = true;
-        window.STATE.session.hasPassword = true;
-        window._otpRequested = false;
-      }
-      const badge = document.getElementById('user-badge');
-      if (badge) badge.textContent = `${window.STATE.session.pis || ''} · ${nom} (${tVal(window.STATE.session.rol)})`;
+      if (typeof updateProfileHeader_ === 'function') updateProfileHeader_();
       try { localStorage.setItem('cs_sess', JSON.stringify({ token: window.STATE.token, session: window.STATE.session })); } catch (e) {}
     }
     if (window.STATE.cache.myflat && window.STATE.cache.myflat.owner) {

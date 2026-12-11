@@ -361,7 +361,12 @@ const I18N = {
     err_SERVER_BUSY: 'El servidor està processant un altre canvi. Torna-ho a provar en uns segons.',
     err_OTP_COOLDOWN: 'Ja s\'ha enviat un codi fa poc. Espera 1 minut abans de demanar-ne un altre.',
     err_ACTA_LOCKED: 'Aquesta acta ja està aprovada o tancada i no es pot modificar.',
-    err_PENDING_DEBT: 'No es pot emetre el certificat: consten quotes o derrames pendents de pagament.'
+    err_PENDING_DEBT: 'No es pot emetre el certificat: consten quotes o derrames pendents de pagament.',
+    langLabel: 'Idioma',
+    fontSizeLabel: 'Mida de lletra',
+    themeLabel: 'Tema',
+    changePassword: 'Canviar contrasenya',
+    changePasswordDesc: 'Introdueix una nova contrasenya (mínim 6 caràcters) per accedir al portal.'
   },
   es: {
     appTitle: 'Comunitat Saturno',
@@ -725,7 +730,12 @@ const I18N = {
     err_SERVER_BUSY: 'El servidor está procesando otro cambio. Inténtalo de nuevo en unos segundos.',
     err_OTP_COOLDOWN: 'Ya se ha enviado un código hace poco. Espera 1 minuto antes de pedir otro.',
     err_ACTA_LOCKED: 'Esta acta ya está aprobada o cerrada y no se puede modificar.',
-    err_PENDING_DEBT: 'No se puede emitir el certificado: constan cuotas o derramas pendientes de pago.'
+    err_PENDING_DEBT: 'No se puede emitir el certificado: constan cuotas o derramas pendientes de pago.',
+    langLabel: 'Idioma',
+    fontSizeLabel: 'Tamaño de letra',
+    themeLabel: 'Tema',
+    changePassword: 'Cambiar contraseña',
+    changePasswordDesc: 'Introduce una nueva contraseña (mínimo 6 caracteres) para acceder al portal.'
   }
 };
 

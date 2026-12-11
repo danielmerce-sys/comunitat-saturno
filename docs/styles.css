@@ -476,8 +476,8 @@ th {
   letter-spacing: 0.04em;
 }
 
-.lang-switch { display: inline-flex; border: 1px solid var(--outline); border-radius: 9999px; overflow: hidden; }
-.lang-switch button {
+.lang-switch, .seg-switch { display: inline-flex; border: 1px solid var(--outline); border-radius: 9999px; overflow: hidden; }
+.lang-switch button, .seg-switch button {
   border: none;
   background: transparent;
   padding: 6px 12px;
@@ -485,9 +485,76 @@ th {
   font-size: 12px;
   font-weight: 500;
   color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: background-color 0.15s ease;
 }
-.lang-switch button.active { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 600; }
+.lang-switch button.active, .seg-switch button.active { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 600; }
+
+/* Profile Dropdown */
+.profile-menu-wrap { position: relative; max-width: 100%; }
+.profile-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--outline);
+  background: var(--surface-low);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.profile-trigger:hover { background: var(--surface); border-color: var(--primary); }
+.profile-trigger[aria-expanded="true"] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  border-color: transparent;
+}
+.profile-trigger[aria-expanded="true"] .profile-chevron { transform: rotate(180deg); }
+.profile-chevron { transition: transform 0.15s ease; flex-shrink: 0; }
+#user-badge-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.profile-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 272px;
+  max-width: calc(100vw - 24px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-2, 0 8px 24px rgba(0, 0, 0, 0.14));
+  padding: 6px 0;
+  z-index: 40;
+}
+.profile-dd-header { padding: 10px 16px 8px; border-bottom: 1px solid var(--border); }
+.profile-dd-name { font-size: 14px; font-weight: 600; color: var(--text); }
+.profile-dd-email { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.profile-dd-section { padding: 8px 16px; display: flex; flex-direction: column; gap: 10px; }
+.profile-dd-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.profile-dd-label { font-size: 13px; color: var(--text); }
+.profile-dd-divider { height: 1px; background: var(--border); margin: 4px 0; }
+.profile-dd-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+.profile-dd-item:hover { background: var(--surface-low); }
 
 /* Modal (Material 3 Dialog) */
 .modal-backdrop {
@@ -612,7 +679,7 @@ th {
 }
 table.kv-table { min-width: 0; }
 input[type="file"] { max-width: 100%; }
-#user-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#user-badge { max-width: 100%; }
 
 .bq-row {
   display: grid;

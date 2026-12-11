@@ -6,7 +6,7 @@
   <title>Comunitat Saturno — Portal</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <meta name="theme-color" content="#0b57d0">
-  <link rel="stylesheet" href="styles.css?v=20261211h">
+  <link rel="stylesheet" href="styles.css?v=20261211i">
 </head>
 <body>
   <!-- LOGIN -->
@@ -61,13 +61,51 @@
         </div>
       </div>
       <div class="topbar-right">
-        <span id="user-badge" class="badge"></span>
-        <div class="lang-switch" role="group" aria-label="Idioma">
-          <button type="button" id="app-lang-ca" onclick="switchAppLang('ca')" aria-pressed="true">CA</button>
-          <button type="button" id="app-lang-es" onclick="switchAppLang('es')" aria-pressed="false">ES</button>
+        <div class="profile-menu-wrap" id="profile-menu-wrap">
+          <button type="button" id="user-badge" class="profile-trigger" onclick="toggleProfileMenu()" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-dropdown">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span id="user-badge-text"></span>
+            <svg class="icon profile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div id="profile-dropdown" class="profile-dropdown hidden" role="menu" aria-labelledby="user-badge">
+            <div class="profile-dd-header">
+              <div id="profile-dd-name" class="profile-dd-name"></div>
+              <div id="profile-dd-email" class="profile-dd-email"></div>
+            </div>
+            <div class="profile-dd-section">
+              <div class="profile-dd-row">
+                <span class="profile-dd-label" id="lbl-dd-lang">Idioma</span>
+                <div class="lang-switch" role="group" aria-label="Idioma">
+                  <button type="button" id="app-lang-ca" onclick="switchAppLang('ca')" aria-pressed="true">CA</button>
+                  <button type="button" id="app-lang-es" onclick="switchAppLang('es')" aria-pressed="false">ES</button>
+                </div>
+              </div>
+              <div class="profile-dd-row">
+                <span class="profile-dd-label" id="lbl-dd-font">Mida de lletra</span>
+                <div class="seg-switch" role="group" aria-label="Mida de lletra">
+                  <button type="button" id="btn-font-normal" onclick="setFontSize('normal')" aria-pressed="true">A</button>
+                  <button type="button" id="btn-font" onclick="setFontSize('large')" aria-pressed="false" title="Lletra gran">A+</button>
+                </div>
+              </div>
+              <div class="profile-dd-row">
+                <span class="profile-dd-label" id="lbl-dd-theme">Tema</span>
+                <div class="seg-switch" role="group" aria-label="Tema">
+                  <button type="button" id="btn-theme-light" onclick="setTheme('light')" aria-pressed="true" aria-label="Mode clar" title="Mode clar">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                  </button>
+                  <button type="button" id="btn-theme-dark" onclick="setTheme('dark')" aria-pressed="false" aria-label="Mode fosc" title="Mode fosc">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="profile-dd-divider"></div>
+            <button type="button" class="profile-dd-item" id="btn-change-password" role="menuitem" onclick="openChangePasswordModal()">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <span id="lbl-dd-password">Canviar contrasenya</span>
+            </button>
+          </div>
         </div>
-        <button type="button" class="btn btn-sm btn-icon" id="btn-font" onclick="toggleFontSize()" aria-label="Mida de lletra" aria-pressed="false" title="Lletra gran">A+</button>
-        <button type="button" class="btn btn-sm btn-icon" id="btn-theme" onclick="toggleTheme()" aria-label="Canviar tema" title="Mode fosc / clar"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
         <button type="button" class="btn btn-sm" id="btn-logout" onclick="doLogout()">Sortir</button>
       </div>
     </header>
@@ -92,11 +130,11 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
-  <script src="i18n.js?v=20261211g"></script>
+  <script src="i18n.js?v=20261211i"></script>
   <script src="supabase-api.js?v=20261211g"></script>
-  <script src="app.js?v=20261211h"></script>
+  <script src="app.js?v=20261211i"></script>
   <script src="modules/dashboard.js?v=20261211g"></script>
-  <script src="modules/myflat.js?v=20261211h"></script>
+  <script src="modules/myflat.js?v=20261211i"></script>
   <script src="modules/treasury.js?v=20261211g"></script>
   <script src="modules/meetings.js?v=20261211g"></script>
   <script src="modules/works.js?v=20261211g"></script>

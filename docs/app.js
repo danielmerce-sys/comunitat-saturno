@@ -83,20 +83,32 @@ function getQuotaYearChoices_(avail, date) {
 function applyTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-  ['btn-theme', 'login-btn-theme'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (btn) {
-      btn.innerHTML = icon(isDark ? 'sun' : 'moon');
-      btn.setAttribute('aria-pressed', String(isDark));
-    }
-  });
+  const loginBtn = document.getElementById('login-btn-theme');
+  if (loginBtn) {
+    loginBtn.innerHTML = icon(isDark ? 'sun' : 'moon');
+    loginBtn.setAttribute('aria-pressed', String(isDark));
+  }
+  const lightBtn = document.getElementById('btn-theme-light');
+  const darkBtn = document.getElementById('btn-theme-dark');
+  if (lightBtn) {
+    lightBtn.classList.toggle('active', !isDark);
+    lightBtn.setAttribute('aria-pressed', String(!isDark));
+  }
+  if (darkBtn) {
+    darkBtn.classList.toggle('active', isDark);
+    darkBtn.setAttribute('aria-pressed', String(isDark));
+  }
+}
+
+function setTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  applyTheme(next);
+  try { localStorage.setItem('cs_theme', next); } catch (e) {}
 }
 
 function toggleTheme() {
   const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-  const next = current === 'dark' ? 'light' : 'dark';
-  applyTheme(next);
-  try { localStorage.setItem('cs_theme', next); } catch (e) {}
+  setTheme(current === 'dark' ? 'light' : 'dark');
 }
 
 (function initTheme() {
@@ -112,20 +124,32 @@ function applyFontSize(mode) {
   const isLarge = mode === 'large';
   if (isLarge) document.documentElement.setAttribute('data-font', 'large');
   else document.documentElement.removeAttribute('data-font');
-  ['btn-font', 'login-btn-font'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (btn) {
-      btn.setAttribute('aria-pressed', String(isLarge));
-      btn.classList.toggle('btn-primary', isLarge);
-    }
-  });
+  const loginBtn = document.getElementById('login-btn-font');
+  if (loginBtn) {
+    loginBtn.setAttribute('aria-pressed', String(isLarge));
+    loginBtn.classList.toggle('btn-primary', isLarge);
+  }
+  const normalBtn = document.getElementById('btn-font-normal');
+  const largeBtn = document.getElementById('btn-font');
+  if (normalBtn) {
+    normalBtn.classList.toggle('active', !isLarge);
+    normalBtn.setAttribute('aria-pressed', String(!isLarge));
+  }
+  if (largeBtn) {
+    largeBtn.classList.toggle('active', isLarge);
+    largeBtn.setAttribute('aria-pressed', String(isLarge));
+  }
+}
+
+function setFontSize(mode) {
+  const next = mode === 'large' ? 'large' : 'normal';
+  applyFontSize(next);
+  try { localStorage.setItem('cs_font', next); } catch (e) {}
 }
 
 function toggleFontSize() {
   const isLarge = document.documentElement.getAttribute('data-font') === 'large';
-  const next = isLarge ? 'normal' : 'large';
-  applyFontSize(next);
-  try { localStorage.setItem('cs_font', next); } catch (e) {}
+  setFontSize(isLarge ? 'normal' : 'large');
 }
 
 (function initFontSize() {
@@ -374,9 +398,57 @@ document.addEventListener('keydown', function(e) {
     }
   }
 });
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') closeProfileMenu();
+});
+document.addEventListener('click', function(e) {
+  const wrap = document.getElementById('profile-menu-wrap');
+  const dd = document.getElementById('profile-dropdown');
+  if (wrap && dd && !dd.classList.contains('hidden') && !wrap.contains(e.target)) {
+    closeProfileMenu();
+  }
+});
 document.getElementById('modal-backdrop').addEventListener('click', function(e) {
   if (e.target === this) closeModal();
 });
+
+function toggleProfileMenu() {
+  const dd = document.getElementById('profile-dropdown');
+  const btn = document.getElementById('user-badge');
+  if (!dd || !btn) return;
+  const willOpen = dd.classList.contains('hidden');
+  dd.classList.toggle('hidden', !willOpen);
+  btn.setAttribute('aria-expanded', String(willOpen));
+}
+
+function closeProfileMenu() {
+  const dd = document.getElementById('profile-dropdown');
+  const btn = document.getElementById('user-badge');
+  if (dd) dd.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function updateProfileHeader_() {
+  const s = window.STATE.session;
+  if (s) {
+    const label = `${s.pis || ''} · ${s.nom} (${tVal(s.rol)})`;
+    const badgeText = document.getElementById('user-badge-text');
+    if (badgeText) badgeText.textContent = label;
+    const ddName = document.getElementById('profile-dd-name');
+    if (ddName) ddName.textContent = label;
+    const ddEmail = document.getElementById('profile-dd-email');
+    if (ddEmail) ddEmail.textContent = s.email || '';
+  }
+  const setText = (id, key) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = t(key);
+  };
+  setText('lbl-dd-lang', 'langLabel');
+  setText('lbl-dd-font', 'fontSizeLabel');
+  setText('lbl-dd-theme', 'themeLabel');
+  setText('lbl-dd-password', 'changePassword');
+  setText('btn-logout', 'logout');
+}
 
 function switchLoginLang(lang) {
   window.STATE.lang = lang;
@@ -572,7 +644,7 @@ function switchAppLang(lang) {
   const esBtn = document.getElementById('app-lang-es');
   if (caBtn) { caBtn.classList.toggle('active', lang === 'ca'); caBtn.setAttribute('aria-pressed', String(lang === 'ca')); }
   if (esBtn) { esBtn.classList.toggle('active', lang === 'es'); esBtn.setAttribute('aria-pressed', String(lang === 'es')); }
-  document.getElementById('btn-logout').textContent = t('logout');
+  updateProfileHeader_();
   callApi('setUserLanguage', window.STATE.token, lang).catch(() => {});
   renderSidebar();
   navigate(window.STATE.activeNav);
@@ -583,12 +655,12 @@ async function enterApp() {
   document.getElementById('app-view').classList.remove('hidden');
   const s = window.STATE.session;
   document.documentElement.lang = window.STATE.lang;
-  document.getElementById('user-badge').textContent = `${s.pis || ''} · ${s.nom} (${tVal(s.rol)})`;
   const caBtn = document.getElementById('app-lang-ca');
   const esBtn = document.getElementById('app-lang-es');
   if (caBtn) { caBtn.classList.toggle('active', window.STATE.lang === 'ca'); caBtn.setAttribute('aria-pressed', String(window.STATE.lang === 'ca')); }
   if (esBtn) { esBtn.classList.toggle('active', window.STATE.lang === 'es'); esBtn.setAttribute('aria-pressed', String(window.STATE.lang === 'es')); }
-  document.getElementById('btn-logout').textContent = t('logout');
+  updateProfileHeader_();
+  closeProfileMenu();
 
   const initHash = window.location.hash.replace(/^#/, '');
   let startNav = VALID_ROUTES.includes(initHash) ? initHash : 'dashboard';
@@ -639,11 +711,14 @@ async function enterApp() {
   }
 }
 
-function openMandatoryPasswordModal_() {
+function openPasswordModal_(isMandatory) {
   window._mandatoryPasswordModal = false;
-  openModal(t('setPasswordTitle'), `
-    <p style="margin-top:0;color:var(--muted);font-size:14px;">${escapeHtml(t('setPasswordDesc'))}</p>
-    <form onsubmit="event.preventDefault(); submitMandatoryPassword();">
+  closeProfileMenu();
+  const title = isMandatory ? t('setPasswordTitle') : t('changePassword');
+  const desc = isMandatory ? t('setPasswordDesc') : t('changePasswordDesc');
+  openModal(title, `
+    <p style="margin-top:0;color:var(--muted);font-size:14px;">${escapeHtml(desc)}</p>
+    <form onsubmit="event.preventDefault(); submitPasswordModal();">
       <label for="m-pw-1">${escapeHtml(t('newPasswordLabel'))}</label>
       <div class="input-pass-wrap">
         <input id="m-pw-1" type="password" minlength="6" autocomplete="new-password" oninput="validatePasswordPair('m-pw-1', 'm-pw-2', 'm-pw-hint')" required>
@@ -655,16 +730,25 @@ function openMandatoryPasswordModal_() {
         <button type="button" class="toggle-pass" onclick="togglePinVisibility('m-pw-2', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
       </div>
       <div id="m-pw-hint" class="field-hint" role="status" aria-live="polite"></div>
-      <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        ${isMandatory ? '' : `<button type="button" class="btn" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>`}
         <button type="submit" class="btn btn-primary">${escapeHtml(t('save'))}</button>
       </div>
     </form>`);
-  window._mandatoryPasswordModal = true;
+  window._mandatoryPasswordModal = Boolean(isMandatory);
   const closeBtn = document.querySelector('#modal-backdrop .modal-header button');
-  if (closeBtn) closeBtn.classList.add('hidden');
+  if (closeBtn) closeBtn.classList.toggle('hidden', Boolean(isMandatory));
 }
 
-async function submitMandatoryPassword() {
+function openMandatoryPasswordModal_() {
+  openPasswordModal_(true);
+}
+
+function openChangePasswordModal() {
+  openPasswordModal_(false);
+}
+
+async function submitPasswordModal() {
   const pw1 = document.getElementById('m-pw-1').value;
   const pw2 = document.getElementById('m-pw-2').value;
   if (pw1.length < 6) {
@@ -682,6 +766,8 @@ async function submitMandatoryPassword() {
     window._forcePasswordModal = false;
     if (window.STATE.session) {
       window.STATE.session.hasPassword = true;
+      window.STATE.session.hasPin = true;
+      window._otpRequested = false;
       try { localStorage.setItem('cs_sess', JSON.stringify({ token: window.STATE.token, session: window.STATE.session })); } catch (_e) {}
     }
     const closeBtn = document.querySelector('#modal-backdrop .modal-header button');
