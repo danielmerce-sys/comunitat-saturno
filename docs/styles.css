@@ -74,8 +74,6 @@ body {
 :root[data-font="large"] .point-card-meta,
 :root[data-font="large"] .kpi-sub,
 :root[data-font="large"] .login-hint,
-:root[data-font="large"] .sync-notice,
-:root[data-font="large"] .sync-status,
 :root[data-font="large"] label { font-size: 15px; }
 :root[data-font="large"] [style*="font-size:12px"],
 :root[data-font="large"] [style*="font-size: 12px"] { font-size: 15px !important; }
@@ -819,26 +817,8 @@ textarea:disabled {
   font-weight: 500;
 }
 
-/* Sync status & toolbar */
+/* Toolbar */
 .toolbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.sync-status {
-  font-size: 12px;
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.sync-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 9999px;
-  background: var(--success);
-  display: inline-block;
-}
-.sync-dot.is-syncing {
-  background: var(--warning);
-  animation: cs-pulse 1s infinite ease-in-out;
-}
 .md-accordion-toolbar {
   display: flex;
   justify-content: space-between;
@@ -857,23 +837,6 @@ textarea:disabled {
 @media (max-width: 768px) {
   .btn-quota-cell { min-height: 42px; }
 }
-.sync-notice {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  margin-bottom: 14px;
-  border-radius: 10px;
-  background: var(--surface-low);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--muted);
-}
-.sync-notice-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .sync-progress-track {
   width: 100%;
   height: 5px;
@@ -891,6 +854,13 @@ textarea:disabled {
 @keyframes cs-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
+}
+@keyframes cs-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.icon-spin {
+  animation: cs-spin 0.9s linear infinite;
 }
 
 /* Interactive monthly chart */

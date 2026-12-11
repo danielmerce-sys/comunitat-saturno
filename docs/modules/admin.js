@@ -11,7 +11,7 @@ function renderAdmin_(res) {
   const sheetBtn = res.sheetUrl ? `<a class="btn btn-primary" href="${escapeHtml(safeUrl_(res.sheetUrl))}" target="_blank" rel="noopener">${icon('external-link')} ${t('openMasterSheet')}</a>` : '';
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navAdmin'))}
-    <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">${sheetBtn}<a class="btn" href="${escapeHtml(safeUrl_(res.driveUrl))}" target="_blank" rel="noopener">${icon('folder')} ${t('openDriveFolder')}</a><button type="button" class="btn btn-primary" id="btn-sync-drive" onclick="syncDriveNow()">${icon('refresh-cw')} ${t('syncDriveNow')}</button></div>
+    <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">${sheetBtn}<a class="btn" href="${escapeHtml(safeUrl_(res.driveUrl))}" target="_blank" rel="noopener">${icon('folder')} ${t('openDriveFolder')}</a><button type="button" class="btn btn-primary" id="btn-sync-drive" onclick="syncDriveNow()">${icon('refresh-cw')} ${t('syncDriveNow')}</button><div id="drive-sync-status" class="hidden" style="width:100%;margin-top:4px;"><div style="font-size:13px;color:var(--muted);margin-bottom:6px;" id="drive-sync-status-text"></div><div class="sync-progress-track" style="overflow:hidden;position:relative;"><div class="sync-progress-fill" style="width:35%;animation:cs-slide 1.2s ease-in-out infinite;"></div></div></div></div>
     <div class="card"><h3 style="margin-top:0;">${t('ownersDirectory')}</h3><div class="table-wrap"><table class="mobile-cards"><thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th><th>${t('email')}</th><th>${t('phone')}</th><th>${escapeHtml(t('residentCol'))}</th><th>${t('colRole')}</th><th>${escapeHtml(t('passwordCol'))}</th><th>${t('activeUserLabel')}</th><th>${t('colActions')}</th></tr></thead><tbody>
     ${res.owners.map(o => {
       const isAct = String(o.actiu || 'Sí').toLowerCase() !== 'no';
@@ -33,7 +33,6 @@ function renderAdmin_(res) {
       return `<tr><td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(o.pis)}</strong></td><td data-label="${escapeHtml(t('name'))}">${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td data-label="${escapeHtml(t('email'))}">${escapeHtml(o.correu)}</td><td data-label="${escapeHtml(t('phone'))}">${o.telefon ? `<a href="tel:${escapeHtml(o.telefon.replace(/\s+/g, ''))}">${escapeHtml(o.telefon)}</a>` : '—'}</td><td data-label="${escapeHtml(t('residentCol'))}">${rHtml}</td><td data-label="${escapeHtml(t('colRole'))}"><select aria-label="Rol ${escapeHtml(o.pis)}" data-pis="${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value, this.dataset.pis)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td data-label="${escapeHtml(t('passwordCol'))}">${o.hasPassword ? icon('check-circle') : '—'}</td><td data-label="${escapeHtml(t('activeUserLabel'))}"><span class="badge ${isAct ? 'badge-ok' : 'badge-danger'}">${escapeHtml(tVal(isAct ? 'Sí' : 'No'))}</span></td><td data-label="" style="white-space:nowrap;display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditOwner(${o.rowNumber})" aria-label="${escapeHtml(t('editOwnerTitle'))}">${icon('edit')}</button><button type="button" class="btn btn-sm" onclick="resetOwnerPassword(${o.rowNumber})">${icon('lock')} ${t('resetPasswordBtn')}</button></td></tr>`;
     }).join('')}
     </tbody></table></div></div>`;
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function modalEditOwner(rowNumber) {
@@ -113,16 +112,24 @@ async function submitEditOwner(rowNumber) {
 
 async function syncDriveNow() {
   const btn = document.getElementById('btn-sync-drive');
+  const statusBox = document.getElementById('drive-sync-status');
+  const statusTxt = document.getElementById('drive-sync-status-text');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveRunning')}`;
+    btn.innerHTML = `${icon('refresh-cw', 'icon-spin')} ${t('syncDriveRunning')}`;
+  }
+  if (statusBox && statusTxt) {
+    statusTxt.textContent = t('syncDriveRunning');
+    statusBox.classList.remove('hidden');
   }
   try {
-    await callApi('syncDriveAll');
-    showToast(t('syncDriveOk'), 'ok');
+    const res = await callApi('syncDriveAll');
+    const count = res && res.syncedCount ? ` (${res.syncedCount})` : '';
+    showToast(`${t('syncDriveOk')}${count}`, 'ok');
   } catch (err) {
     showToast(tErr(err.message), 'error');
   } finally {
+    if (statusBox) statusBox.classList.add('hidden');
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveNow')}`;
@@ -152,24 +159,5 @@ async function resetOwnerPassword(rowNumber) {
     renderAdmin_(window.STATE.cache.admin);
   } catch (err) {
     showToast(tErr(err.message), 'error');
-  }
-}
-
-async function syncDriveNow() {
-  const btn = document.getElementById('btn-sync-drive');
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveRunning')}`;
-  }
-  try {
-    await callApi('syncDriveAll');
-    showToast(t('syncDriveOk'), 'ok');
-  } catch (err) {
-    showToast(tErr(err.message), 'error');
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveNow')}`;
-    }
   }
 }

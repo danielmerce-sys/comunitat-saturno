@@ -18,6 +18,7 @@ const DRIVE_FOLDERS = {
 } as const;
 
 type SyncScope = "propietaris" | "tresoreria" | "reunions" | "obres" | "serveis" | "backup" | "all";
+type SyncedFile = { id: string; name: string; updated: boolean };
 
 function jsonRes(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -88,7 +89,7 @@ async function upsertDriveFile(
   fileName: string,
   content: string,
   mimeType: string
-): Promise<{ id: string; name: string; updated: boolean }> {
+): Promise<SyncedFile> {
   const existingId = await findDriveFile(accessToken, folderId, fileName);
   const boundary = `saturno_${crypto.randomUUID().replace(/-/g, "")}`;
   const metadata = existingId
@@ -227,250 +228,268 @@ Deno.serve(async (req: Request) => {
     const syncAll = scopes.has("all");
 
     const accessToken = await getGoogleAccessToken();
-    const synced: Array<{ id: string; name: string; updated: boolean }> = [];
+    const tasks: Array<Promise<SyncedFile[]>> = [];
 
     if (syncAll || scopes.has("propietaris")) {
-      const [{ data: prop }, { data: res }] = await Promise.all([
-        admin.from("propietaris").select("*").order("id"),
-        admin.from("residents").select("*").order("pis").order("id"),
-      ]);
-      const propCsv = toCsv(
-        ["Pis", "Nom", "Cognoms", "Correu", "Emails", "Telèfon", "Rol", "Idioma", "Actiu", "Actualitzat"],
-        prop || [],
-        ["pis", "nom", "cognoms", "correu", "emails", "telefon", "rol", "idioma", "actiu", "updated_at"]
-      );
-      const resCsv = toCsv(
-        ["Pis", "Nom", "Cognoms", "Correu", "Telèfon", "Actualitzat"],
-        res || [],
-        ["pis", "nom", "cognoms", "correu", "telefon", "updated_at"]
-      );
-      synced.push(
-        await upsertDriveFile(accessToken, DRIVE_FOLDERS.PROPIETARIS, "propietaris.csv", propCsv, "text/csv"),
-        await upsertDriveFile(accessToken, DRIVE_FOLDERS.PROPIETARIS, "residents.csv", resCsv, "text/csv")
-      );
+      tasks.push((async () => {
+        const [{ data: prop }, { data: res }] = await Promise.all([
+          admin.from("propietaris").select("*").order("id"),
+          admin.from("residents").select("*").order("pis").order("id"),
+        ]);
+        return await Promise.all([
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.PROPIETARIS,
+            "propietaris.csv",
+            toCsv(
+              ["Pis", "Nom", "Cognoms", "Correu", "Emails", "Telèfon", "Rol", "Idioma", "Actiu", "Actualitzat"],
+              prop || [],
+              ["pis", "nom", "cognoms", "correu", "emails", "telefon", "rol", "idioma", "actiu", "updated_at"]
+            ),
+            "text/csv"
+          ),
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.PROPIETARIS,
+            "residents.csv",
+            toCsv(
+              ["Pis", "Nom", "Cognoms", "Correu", "Telèfon", "Actualitzat"],
+              res || [],
+              ["pis", "nom", "cognoms", "correu", "telefon", "updated_at"]
+            ),
+            "text/csv"
+          ),
+        ]);
+      })());
     }
 
     if (syncAll || scopes.has("tresoreria")) {
-      const [
-        { data: movs },
-        { data: quotes },
-        { data: derrames },
-        { data: derrPag },
-        { data: pressup },
-      ] = await Promise.all([
-        admin.from("moviments_banc").select("*").order("data", { ascending: false }),
-        admin.from("quotes_anuals").select("*").order("any_suffix", { ascending: false }).order("pis").order("mes"),
-        admin.from("derrames").select("*").order("any_num", { ascending: false }),
-        admin.from("derrames_pagaments").select("*").order("id_derrama").order("pis"),
-        admin.from("pressupostos_anuals").select("*").order("any_suffix", { ascending: false }).order("categoria").order("mes"),
-      ]);
-
-      synced.push(
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.TRESORERIA,
-          "moviments_banc.csv",
-          toCsv(
-            ["ID_Hash", "Data", "Concepte", "Import", "Saldo", "Tipus", "Categoria", "Estat_Conciliacio", "Referencia"],
-            movs || [],
-            ["id_hash", "data", "concepte", "import", "saldo", "tipus", "categoria", "estat_conciliacio", "referencia_pis_factura"]
+      tasks.push((async () => {
+        const [
+          { data: movs },
+          { data: quotes },
+          { data: derrames },
+          { data: derrPag },
+          { data: pressup },
+        ] = await Promise.all([
+          admin.from("moviments_banc").select("*").order("data", { ascending: false }),
+          admin.from("quotes_anuals").select("*").order("any_suffix", { ascending: false }).order("pis").order("mes"),
+          admin.from("derrames").select("*").order("any_num", { ascending: false }),
+          admin.from("derrames_pagaments").select("*").order("id_derrama").order("pis"),
+          admin.from("pressupostos_anuals").select("*").order("any_suffix", { ascending: false }).order("categoria").order("mes"),
+        ]);
+        return await Promise.all([
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.TRESORERIA,
+            "moviments_banc.csv",
+            toCsv(
+              ["ID_Hash", "Data", "Concepte", "Import", "Saldo", "Tipus", "Categoria", "Estat_Conciliacio", "Referencia"],
+              movs || [],
+              ["id_hash", "data", "concepte", "import", "saldo", "tipus", "categoria", "estat_conciliacio", "referencia_pis_factura"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        ),
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.TRESORERIA,
-          "quotes_anuals.csv",
-          toCsv(
-            ["Any", "Pis", "Nom", "Mes", "Import_EUR", "Valor_Text"],
-            quotes || [],
-            ["any_suffix", "pis", "nom", "mes", "import_eur", "valor_text"]
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.TRESORERIA,
+            "quotes_anuals.csv",
+            toCsv(
+              ["Any", "Pis", "Nom", "Mes", "Import_EUR", "Valor_Text"],
+              quotes || [],
+              ["any_suffix", "pis", "nom", "mes", "import_eur", "valor_text"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        ),
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.TRESORERIA,
-          "derrames.csv",
-          toCsv(
-            ["ID_Derrama", "Títol", "Descripció", "Any", "Import_Total", "Import_Per_Pis", "Data_Límit", "Estat", "ID_Obra", "ID_Punt_Acta"],
-            derrames || [],
-            ["id_derrama", "titol", "descripcio", "any_num", "import_total", "import_per_pis", "data_limit", "estat", "id_obra", "id_punt_acta"]
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.TRESORERIA,
+            "derrames.csv",
+            toCsv(
+              ["ID_Derrama", "Títol", "Descripció", "Any", "Import_Total", "Import_Per_Pis", "Data_Límit", "Estat", "ID_Obra", "ID_Punt_Acta"],
+              derrames || [],
+              ["id_derrama", "titol", "descripcio", "any_num", "import_total", "import_per_pis", "data_limit", "estat", "id_obra", "id_punt_acta"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        ),
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.TRESORERIA,
-          "derrames_pagaments.csv",
-          toCsv(
-            ["ID_Derrama", "Pis", "Nom", "Import_Assignat", "Import_Pagat", "Data_Pagament", "Estat", "Notes"],
-            derrPag || [],
-            ["id_derrama", "pis", "nom", "import_assignat", "import_pagat", "data_pagament", "estat", "notes"]
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.TRESORERIA,
+            "derrames_pagaments.csv",
+            toCsv(
+              ["ID_Derrama", "Pis", "Nom", "Import_Assignat", "Import_Pagat", "Data_Pagament", "Estat", "Notes"],
+              derrPag || [],
+              ["id_derrama", "pis", "nom", "import_assignat", "import_pagat", "data_pagament", "estat", "notes"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        ),
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.TRESORERIA,
-          "pressupostos_anuals.csv",
-          toCsv(
-            ["Any", "Categoria", "Mes", "Estimat_EUR", "Real_EUR"],
-            pressup || [],
-            ["any_suffix", "categoria", "mes", "estimat_eur", "real_eur"]
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.TRESORERIA,
+            "pressupostos_anuals.csv",
+            toCsv(
+              ["Any", "Categoria", "Mes", "Estimat_EUR", "Real_EUR"],
+              pressup || [],
+              ["any_suffix", "categoria", "mes", "estimat_eur", "real_eur"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        )
-      );
+        ]);
+      })());
     }
 
     if (syncAll || scopes.has("reunions")) {
-      const [{ data: reunions }, { data: punts }] = await Promise.all([
-        admin.from("reunions").select("*").order("data", { ascending: false }),
-        admin.from("punts_reunio").select("*").order("id_reunio").order("ordre"),
-      ]);
-
-      synced.push(
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.REUNIONS,
-          "reunions.csv",
-          toCsv(
-            ["ID_Reunió", "Tipus", "Data", "Hora", "Lloc", "Estat", "Assistents", "Observacions"],
-            reunions || [],
-            ["id_reunio", "tipus", "data", "hora", "lloc", "estat", "assistents", "observacions"]
+      tasks.push((async () => {
+        const [{ data: reunions }, { data: punts }] = await Promise.all([
+          admin.from("reunions").select("*").order("data", { ascending: false }),
+          admin.from("punts_reunio").select("*").order("id_reunio").order("ordre"),
+        ]);
+        const puntsByReunio = new Map<string, Record<string, unknown>[]>();
+        for (const p of punts || []) {
+          const list = puntsByReunio.get(p.id_reunio) || [];
+          list.push(p);
+          puntsByReunio.set(p.id_reunio, list);
+        }
+        const uploads: Promise<SyncedFile>[] = [
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.REUNIONS,
+            "reunions.csv",
+            toCsv(
+              ["ID_Reunió", "Tipus", "Data", "Hora", "Lloc", "Estat", "Assistents", "Observacions"],
+              reunions || [],
+              ["id_reunio", "tipus", "data", "hora", "lloc", "estat", "assistents", "observacions"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        ),
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.REUNIONS,
-          "punts_reunio.csv",
-          toCsv(
-            ["ID_Punt", "ID_Reunió", "Ordre", "Títol", "Descripció", "Decisió", "Detall_Acord", "Requereix_Actuació", "Estat_Execució", "Responsable", "Data_Límit", "Notes"],
-            punts || [],
-            ["id_punt", "id_reunio", "ordre", "titol", "descripcio", "decisio_junta", "detall_acord", "requereix_actuacio", "estat_execucio", "responsable", "data_limit", "notes_seguiment"]
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.REUNIONS,
+            "punts_reunio.csv",
+            toCsv(
+              ["ID_Punt", "ID_Reunió", "Ordre", "Títol", "Descripció", "Decisió", "Detall_Acord", "Requereix_Actuació", "Estat_Execució", "Responsable", "Data_Límit", "Notes"],
+              punts || [],
+              ["id_punt", "id_reunio", "ordre", "titol", "descripcio", "decisio_junta", "detall_acord", "requereix_actuacio", "estat_execucio", "responsable", "data_limit", "notes_seguiment"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        )
-      );
-
-      const puntsByReunio = new Map<string, Record<string, unknown>[]>();
-      for (const p of punts || []) {
-        const list = puntsByReunio.get(p.id_reunio) || [];
-        list.push(p);
-        puntsByReunio.set(p.id_reunio, list);
-      }
-
-      for (const r of reunions || []) {
-        const md = buildMeetingMarkdown(r, puntsByReunio.get(r.id_reunio) || []);
-        const fname = sanitizeFileName(`${r.data || "sense-data"}_${r.tipus || "Reunio"}_${r.id_reunio}.md`);
-        synced.push(
-          await upsertDriveFile(accessToken, DRIVE_FOLDERS.REUNIONS_DOCS, fname, md, "text/markdown")
-        );
-      }
+          ...(reunions || []).map((r) => {
+            const md = buildMeetingMarkdown(r, puntsByReunio.get(r.id_reunio) || []);
+            const fname = sanitizeFileName(`${r.data || "sense-data"}_${r.tipus || "Reunio"}_${r.id_reunio}.md`);
+            return upsertDriveFile(accessToken, DRIVE_FOLDERS.REUNIONS_DOCS, fname, md, "text/markdown");
+          }),
+        ];
+        return await Promise.all(uploads);
+      })());
     }
 
     if (syncAll || scopes.has("obres")) {
-      const [{ data: obres }, { data: temes }] = await Promise.all([
-        admin.from("reformes_incidencies").select("*").order("any_num", { ascending: false }).order("data_actualitzacio", { ascending: false }),
-        admin.from("temes_pendents").select("*").order("data_alta", { ascending: false }),
-      ]);
-      synced.push(
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.OBRES,
-          "obres_reformes.csv",
-          toCsv(
-            ["ID", "Any", "Títol", "Descripció", "Proveïdor", "Pressupost_EUR", "Import_Final_EUR", "Estat", "Enllaç_Drive", "Data_Actualització"],
-            obres || [],
-            ["id", "any_num", "titol", "descripcio", "proveidor", "pressupost_eur", "import_final_eur", "estat", "enllac_drive", "data_actualitzacio"]
+      tasks.push((async () => {
+        const [{ data: obres }, { data: temes }] = await Promise.all([
+          admin.from("reformes_incidencies").select("*").order("any_num", { ascending: false }).order("data_actualitzacio", { ascending: false }),
+          admin.from("temes_pendents").select("*").order("data_alta", { ascending: false }),
+        ]);
+        return await Promise.all([
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.OBRES,
+            "obres_reformes.csv",
+            toCsv(
+              ["ID", "Any", "Títol", "Descripció", "Proveïdor", "Pressupost_EUR", "Import_Final_EUR", "Estat", "Enllaç_Drive", "Data_Actualització"],
+              obres || [],
+              ["id", "any_num", "titol", "descripcio", "proveidor", "pressupost_eur", "import_final_eur", "estat", "enllac_drive", "data_actualitzacio"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        ),
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.OBRES,
-          "temes_pendents.csv",
-          toCsv(
-            ["ID", "Data_Alta", "Títol", "Detall", "Proposat_Per", "Estat", "Prioritat"],
-            temes || [],
-            ["id", "data_alta", "titol", "detall", "proposat_per", "estat", "prioritat"]
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.OBRES,
+            "temes_pendents.csv",
+            toCsv(
+              ["ID", "Data_Alta", "Títol", "Detall", "Proposat_Per", "Estat", "Prioritat"],
+              temes || [],
+              ["id", "data_alta", "titol", "detall", "proposat_per", "estat", "prioritat"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        )
-      );
+        ]);
+      })());
     }
 
     if (syncAll || scopes.has("serveis")) {
-      const [{ data: config }, { data: provs }] = await Promise.all([
-        admin.from("serveis_config").select("*").order("ordre").order("id"),
-        admin.from("proveidors").select("*").order("ordre").order("id"),
-      ]);
-      synced.push(
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.SERVEIS,
-          "serveis_config.csv",
-          toCsv(
-            ["Secció", "Clau", "Valor", "Notes", "Ordre"],
-            config || [],
-            ["seccio", "clau", "valor", "notes", "ordre"]
+      tasks.push((async () => {
+        const [{ data: config }, { data: provs }] = await Promise.all([
+          admin.from("serveis_config").select("*").order("ordre").order("id"),
+          admin.from("proveidors").select("*").order("ordre").order("id"),
+        ]);
+        return await Promise.all([
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.SERVEIS,
+            "serveis_config.csv",
+            toCsv(
+              ["Secció", "Clau", "Valor", "Notes", "Ordre"],
+              config || [],
+              ["seccio", "clau", "valor", "notes", "ordre"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        ),
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.SERVEIS,
-          "proveidors.csv",
-          toCsv(
-            ["Servei", "Nom", "Telèfon", "Notes", "Ordre"],
-            provs || [],
-            ["servei", "nom", "telefon", "notes", "ordre"]
+          upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.SERVEIS,
+            "proveidors.csv",
+            toCsv(
+              ["Servei", "Nom", "Telèfon", "Notes", "Ordre"],
+              provs || [],
+              ["servei", "nom", "telefon", "notes", "ordre"]
+            ),
+            "text/csv"
           ),
-          "text/csv"
-        )
-      );
+        ]);
+      })());
     }
 
     if (syncAll || scopes.has("backup")) {
-      const tables = [
-        "comunitat_config",
-        "propietaris",
-        "residents",
-        "proveidors",
-        "serveis_config",
-        "moviments_banc",
-        "quotes_anuals",
-        "derrames",
-        "derrames_pagaments",
-        "reformes_incidencies",
-        "temes_pendents",
-        "reunions",
-        "punts_reunio",
-        "actuacions_documents",
-        "pressupostos_anuals",
-      ];
-      const results = await Promise.all(tables.map((t) => admin.from(t).select("*")));
-      const snapshot: Record<string, unknown> = {
-        exported_at: new Date().toISOString(),
-        community: "Comunitat Saturno",
-        tables: {},
-      };
-      tables.forEach((t, i) => {
-        (snapshot.tables as Record<string, unknown>)[t] = results[i].data || [];
-      });
-      synced.push(
-        await upsertDriveFile(
-          accessToken,
-          DRIVE_FOLDERS.JSON_BACKUP,
-          "comunitat_saturno_backup.json",
-          JSON.stringify(snapshot, null, 2),
-          "application/json"
-        )
-      );
+      tasks.push((async () => {
+        const tables = [
+          "comunitat_config",
+          "propietaris",
+          "residents",
+          "proveidors",
+          "serveis_config",
+          "moviments_banc",
+          "quotes_anuals",
+          "derrames",
+          "derrames_pagaments",
+          "reformes_incidencies",
+          "temes_pendents",
+          "reunions",
+          "punts_reunio",
+          "actuacions_documents",
+          "pressupostos_anuals",
+        ];
+        const results = await Promise.all(tables.map((t) => admin.from(t).select("*")));
+        const snapshot: Record<string, unknown> = {
+          exported_at: new Date().toISOString(),
+          community: "Comunitat Saturno",
+          tables: {},
+        };
+        tables.forEach((t, i) => {
+          (snapshot.tables as Record<string, unknown>)[t] = results[i].data || [];
+        });
+        return [
+          await upsertDriveFile(
+            accessToken,
+            DRIVE_FOLDERS.JSON_BACKUP,
+            "comunitat_saturno_backup.json",
+            JSON.stringify(snapshot, null, 2),
+            "application/json"
+          ),
+        ];
+      })());
     }
 
+    const synced = (await Promise.all(tasks)).flat();
     return jsonRes({ ok: true, syncedCount: synced.length, synced });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
