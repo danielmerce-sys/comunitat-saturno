@@ -1,6 +1,5 @@
 registerActions({
   'service-edit': (el) => modalEditService(el.dataset.row ? Number(el.dataset.row) : null, el.dataset.sec || undefined),
-  'service-delete-provider': (el) => deleteProvider(Number(el.dataset.id)),
   'service-submit-edit': (el) => submitServiceEdit(el.dataset.row ? Number(el.dataset.row) : null, el.dataset.origSec, el.dataset.origClau),
   'service-delete-field': (el) => deleteServiceField(Number(el.dataset.row), el.dataset.origSec, el.dataset.origClau)
 });
@@ -168,26 +167,6 @@ function renderServices_(res) {
     });
   }
 
-  const providers = Array.isArray(res.providers) ? res.providers : [];
-  const providersHtml = providers.length === 0 ? '' : `
-    <div class="card" style="margin-top:16px;">
-      <h3 style="margin-top:0;">${escapeHtml(t('providers'))} (${providers.length})</h3>
-      <div class="table-wrap">
-        <table class="mobile-cards">
-          <thead><tr><th>${escapeHtml(t('colService'))}</th><th>${escapeHtml(t('colCompany'))}</th><th>${escapeHtml(t('phone'))}</th><th>${escapeHtml(t('colNotes'))}</th>${res.isBoard ? `<th>${escapeHtml(t('colActions'))}</th>` : ''}</tr></thead>
-          <tbody>
-            ${providers.map(p => `<tr>
-              <td data-label="${escapeHtml(t('colService'))}"><strong>${escapeHtml(p.servei)}</strong></td>
-              <td data-label="${escapeHtml(t('colCompany'))}">${escapeHtml(p.nom)}</td>
-              <td data-label="${escapeHtml(t('phone'))}">${linkifyPhonesHtml_(p.telefon, true) || '—'}</td>
-              <td data-label="${escapeHtml(t('colNotes'))}" style="font-size:12px;color:var(--muted);">${linkifyPhonesHtml_(p.notes, false) || '—'}</td>
-              ${res.isBoard ? `<td data-label=""><button type="button" class="btn btn-sm btn-icon" data-action="service-delete-provider" data-id="${escapeHtml(p.id)}" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}
-            </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>`;
-
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navServices'))}
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
@@ -197,8 +176,7 @@ function renderServices_(res) {
       </div>
       ${res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalEditProvider(null)">${icon('plus')} ${t('newProvider')}</button>` : ''}
     </div>
-    <div id="services-list">${serviceCards.map(c => c.html).join('')}</div>
-    ${providersHtml}`;
+    <div id="services-list">${serviceCards.map(c => c.html).join('')}</div>`;
 
   if (res.isBoard) {
     updateServiceSectionArrows_();
@@ -396,17 +374,6 @@ async function submitServiceEdit(rowNumber, origSeccio, origClau) {
   }
 }
 
-function deleteProvider(id) {
-  openConfirmModal(t('confirmDelete'), async () => {
-    try {
-      await callApi('saveProviderRow', window.STATE.token, { deleteProviderId: id });
-      invalidateCaches_(['dashboard']);
-      showToast(t('savedOk'), 'ok');
-      navigate('services', true);
-    } catch (err) { onGasError(err); }
-  });
-}
-
 function deleteServiceField(rowNumber, origSeccio, origClau) {
   openConfirmModal(t('confirmDelete'), async () => {
     try {
@@ -450,16 +417,5 @@ async function submitProviderEdit() {
     setModalBusy(false);
     showModalError(tErr(err.message));
   }
-}
-
-function deleteProvider(id) {
-  openConfirmModal(t('confirmDelete'), async () => {
-    try {
-      await callApi('saveProviderRow', window.STATE.token, { deleteProviderId: id });
-      invalidateCaches_(['dashboard']);
-      showToast(t('savedOk'), 'ok');
-      navigate('services', true);
-    } catch (err) { onGasError(err); }
-  });
 }
 

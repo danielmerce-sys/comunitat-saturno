@@ -1843,9 +1843,8 @@ const SUPABASE_ACTIONS = {
   async getServicesData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [cfg, provs, cfgRows] = await Promise.all([
+    const [cfg, cfgRows] = await Promise.all([
       sb.from('serveis_config').select('*').order('ordre').order('id').then(r => must(r, 'serveis_config')),
-      sb.from('proveidors').select('*').order('ordre').order('id').then(r => must(r, 'proveidors')),
       sb.from('comunitat_config').select('key,value').in('key', ['services_dashboard', 'services_order']).then(r => must(r, 'comunitat_config'))
     ]);
     const cfgMap = new Map((cfgRows || []).map(r => [r.key, r.value]));
@@ -1859,7 +1858,7 @@ const SUPABASE_ACTIONS = {
       order: Array.isArray(orderCfg) ? orderCfg : [],
       hasCustomOrder: Array.isArray(orderCfg) && orderCfg.length > 0,
       assegurancaFiles: [],
-      providers: provs || []
+      providers: []
     };
   },
 
@@ -1897,22 +1896,28 @@ const SUPABASE_ACTIONS = {
 
   async saveProviderRow(_token, data) {
     const sb = getSupabase();
-    if (data.deleteProviderId) {
-      const { error } = await sb.from('proveidors').delete().eq('id', data.deleteProviderId);
-      if (error) throw new Error(error.message);
-      return { ok: true };
-    }
-    if (data.deleteSection && data.seccio) {
+    if (data && data.deleteSection && data.seccio) {
       const { error } = await sb.from('serveis_config').delete().eq('seccio', data.seccio);
       if (error) throw new Error(error.message);
       return { ok: true };
     }
-    const { error } = await sb.from('proveidors').insert({
-      servei: data.servei || data.seccio || 'Servei',
-      nom: data.nom || '',
-      telefon: data.telefon || '',
-      notes: data.notes || ''
-    });
+    const servei = String((data && (data.servei || data.seccio)) || '').trim();
+    const nom = String((data && data.nom) || '').trim();
+    const telefon = String((data && data.telefon) || '').trim();
+    const notes = String((data && data.notes) || '').trim();
+    if (!servei) throw new Error('Falta el nom del servei.');
+
+    const { data: maxRow } = await sb.from('serveis_config')
+      .select('ordre')
+      .order('ordre', { ascending: false })
+      .limit(1);
+    let nextOrdre = (maxRow && maxRow[0] && Number.isFinite(Number(maxRow[0].ordre))) ? Number(maxRow[0].ordre) + 1 : 1;
+
+    const rows = [{ seccio: servei, clau: 'Empresa_Persona', valor: nom, notes: '', ordre: nextOrdre++ }];
+    if (telefon) rows.push({ seccio: servei, clau: 'Telefon', valor: telefon, notes: '', ordre: nextOrdre++ });
+    if (notes) rows.push({ seccio: servei, clau: 'Notes', valor: notes, notes: '', ordre: nextOrdre++ });
+
+    const { error } = await sb.from('serveis_config').upsert(rows, { onConflict: 'seccio,clau' });
     if (error) throw new Error(error.message);
     return { ok: true };
   },
