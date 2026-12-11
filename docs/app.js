@@ -567,9 +567,15 @@ function openMandatoryPasswordModal_() {
     <p style="margin-top:0;color:var(--muted);font-size:14px;">${escapeHtml(t('setPasswordDesc'))}</p>
     <form onsubmit="event.preventDefault(); submitMandatoryPassword();">
       <label for="m-pw-1">${escapeHtml(t('newPasswordLabel'))}</label>
-      <input id="m-pw-1" type="password" minlength="6" autocomplete="new-password" required>
+      <div class="input-pass-wrap">
+        <input id="m-pw-1" type="password" minlength="6" autocomplete="new-password" required>
+        <button type="button" class="toggle-pass" onclick="togglePinVisibility('m-pw-1', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
+      </div>
       <label for="m-pw-2">${escapeHtml(t('confirmPasswordLabel'))}</label>
-      <input id="m-pw-2" type="password" minlength="6" autocomplete="new-password" required>
+      <div class="input-pass-wrap">
+        <input id="m-pw-2" type="password" minlength="6" autocomplete="new-password" required>
+        <button type="button" class="toggle-pass" onclick="togglePinVisibility('m-pw-2', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
+      </div>
       <div style="display:flex;justify-content:flex-end;margin-top:8px;">
         <button type="submit" class="btn btn-primary">${escapeHtml(t('save'))}</button>
       </div>
