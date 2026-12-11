@@ -289,7 +289,6 @@ function renderTreasury_(res) {
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('taxesBankDocs')}</h3><div class="doc-list" style="margin-bottom:0;">${res.taxesFiles.concat(res.bancoFiles).map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div></div>`;
 
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function toggleTreasuryCatFilter_(cat) {
@@ -380,7 +379,6 @@ function updateTreasuryMovsTable_() {
   const cnt = document.getElementById('tr-movs-count');
   if (cnt) cnt.textContent = String(filtered.length);
   if (wrap) wrap.innerHTML = buildTreasuryMovsTableHtml_(filtered, res.isBoard, cats);
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 async function quickUpdateMovement(idHash, newCat, newStat) {
@@ -520,7 +518,6 @@ function renderQuotasTab_(res, subTabsHtml) {
         </div>
       </div>
     `}`;
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function modalEditQuota_(yr, rowNumber, colIndex, pis, label, currentVal) {
@@ -754,7 +751,6 @@ function renderDerramesTab_(res, subTabsHtml) {
         </div>
       </div>
     `}`;
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function modalEditDerrama_(idDerrama) {

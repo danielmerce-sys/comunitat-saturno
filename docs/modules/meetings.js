@@ -407,7 +407,6 @@ function renderMeetings_(res) {
     }
     window._focusMeetingId = null;
   }
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function focusMeeting(idReunio) {

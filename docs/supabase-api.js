@@ -218,10 +218,6 @@ const SUPABASE_ACTIONS = {
     return { ok: true };
   },
 
-  async clearDriveCache() {
-    return { ok: true };
-  },
-
   async bootstrapAll(token) {
     const [dashboard, myflat, treasury, meetings, works, services, admin] = await Promise.all([
       SUPABASE_ACTIONS.getDashboardData(token),

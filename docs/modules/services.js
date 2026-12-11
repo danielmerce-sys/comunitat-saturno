@@ -176,7 +176,6 @@ function renderServices_(res) {
     updateServiceSectionArrows_();
     initServicesDragDrop_();
   }
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function persistServicesOrder_() {

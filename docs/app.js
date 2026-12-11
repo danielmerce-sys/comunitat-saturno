@@ -1,6 +1,3 @@
-// URL /exec de la Web App d'Apps Script fixada per a tots els veïns
-const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzeTQCupLzaogreojsKgqzPlKFtAlot_KIRKNLCJRRTC-uJXqp5QUywBWzDTUQhf-a14w/exec';
-
 window.STATE = { token: null, session: null, lang: 'ca', activeNav: 'dashboard', cache: {} };
 
 const ICONS = {
@@ -137,21 +134,6 @@ function toggleFontSize() {
   applyFontSize(saved || 'normal');
 })();
 
-function getApiUrl() {
-  return DEFAULT_API_URL || localStorage.getItem('cs_api_url') || '';
-}
-
-function saveApiUrl() {
-  const val = document.getElementById('setup-api-url').value.trim();
-  if (!val || !val.startsWith('https://script.google.com/')) {
-    showToast('URL no vàlida');
-    return;
-  }
-  localStorage.setItem('cs_api_url', val);
-  document.getElementById('api-setup-box').classList.add('hidden');
-  showToast('URL desada');
-}
-
 async function callApi(action, ...args) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('OFFLINE');
@@ -241,10 +223,6 @@ function togglePinVisibility(inputId, btn) {
 }
 
 function openModal(title, htmlBody, isLarge) {
-  if (window.STATE && window.STATE.isSyncing) {
-    showToast(t('syncing'));
-    return;
-  }
   window._lastFocusedEl = document.activeElement;
   document.getElementById('modal-title').textContent = title;
   const card = document.querySelector('#modal-backdrop .modal-card');
@@ -382,10 +360,6 @@ function switchLoginLang(lang) {
   document.getElementById('btn-send-code').textContent = t('sendCodeBtn');
   const hint = document.getElementById('lbl-login-hint');
   if (hint) hint.textContent = t('loginHint');
-  const setupLbl = document.getElementById('lbl-setup-api');
-  if (setupLbl) setupLbl.textContent = t('setupApiLabel');
-  const setupBtn = document.getElementById('btn-save-api');
-  if (setupBtn) setupBtn.textContent = t('saveApiBtn');
 }
 
 function setLoginBusy(busy) {
@@ -450,8 +424,6 @@ async function doLogin() {
 }
 
 function doLogout(reasonMsg) {
-  stopSyncProgressTimer_();
-  window.STATE.isSyncing = false;
   if (window.STATE.token) callApi('logoutSession', window.STATE.token).catch(() => {});
   window.STATE.token = null;
   window.STATE.session = null;
@@ -489,9 +461,6 @@ window.addEventListener('hashchange', function() {
 });
 
 window.addEventListener('DOMContentLoaded', function() {
-  if (!getApiUrl()) {
-    document.getElementById('api-setup-box').classList.remove('hidden');
-  }
   try {
     const savedEmail = localStorage.getItem('cs_email');
     if (savedEmail) document.getElementById('login-email').value = savedEmail;
@@ -531,66 +500,6 @@ function switchAppLang(lang) {
   navigate(window.STATE.activeNav);
 }
 
-function getEstimatedSyncMs_() {
-  try {
-    const raw = Number(localStorage.getItem('cs_sync_avg_ms'));
-    if (Number.isFinite(raw) && raw >= 1500 && raw <= 20000) return raw;
-  } catch (_e) {}
-  return 4500;
-}
-
-function recordSyncDuration_(elapsedMs) {
-  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
-  const clamped = Math.min(20000, Math.max(1500, Math.round(elapsedMs)));
-  const prev = getEstimatedSyncMs_();
-  const next = Math.round(prev * 0.6 + clamped * 0.4);
-  try { localStorage.setItem('cs_sync_avg_ms', String(next)); } catch (_e) {}
-}
-
-function getSyncProgressPct_() {
-  if (!window.STATE || !window.STATE.isSyncing) return 100;
-  const start = window.STATE.syncStartAt || Date.now();
-  const est = window.STATE.syncEstimatedMs || 4500;
-  const ratio = Math.max(0, (Date.now() - start) / est);
-  if (ratio <= 0.85) return Math.min(82, Math.max(2, Math.round((ratio / 0.85) * 82)));
-  const tail = 82 + 12 * (1 - Math.exp(-(ratio - 0.85) * 2.5));
-  return Math.min(94, Math.round(tail));
-}
-
-function updateSyncProgressUi_() {
-  const pct = getSyncProgressPct_();
-  document.querySelectorAll('.sync-progress-pct').forEach(el => {
-    el.textContent = `${pct}%`;
-  });
-  document.querySelectorAll('.sync-progress-fill').forEach(el => {
-    el.style.width = `${pct}%`;
-  });
-  document.querySelectorAll('.sync-progress-track').forEach(el => {
-    el.setAttribute('aria-valuenow', String(pct));
-  });
-}
-
-function stopSyncProgressTimer_() {
-  if (window._syncProgressTimer) {
-    clearInterval(window._syncProgressTimer);
-    window._syncProgressTimer = null;
-  }
-}
-
-function startSyncProgressTimer_() {
-  stopSyncProgressTimer_();
-  window.STATE.syncStartAt = Date.now();
-  window.STATE.syncEstimatedMs = getEstimatedSyncMs_();
-  updateSyncProgressUi_();
-  window._syncProgressTimer = setInterval(() => {
-    if (!window.STATE || !window.STATE.isSyncing) {
-      stopSyncProgressTimer_();
-      return;
-    }
-    updateSyncProgressUi_();
-  }, 120);
-}
-
 async function enterApp() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
@@ -607,7 +516,6 @@ async function enterApp() {
   let startNav = VALID_ROUTES.includes(initHash) ? initHash : 'dashboard';
   if (startNav === 'admin' && !s.isBoard) startNav = 'dashboard';
   window.STATE.activeNav = startNav;
-  window.STATE.isSyncing = false;
   renderSidebar();
 
   if (window.STATE.cache && window.STATE.cache[startNav]) {
@@ -622,7 +530,6 @@ async function enterApp() {
 
   try {
     const all = await callApi('bootstrapAll', window.STATE.token);
-    window.STATE.lastSyncAt = new Date();
     window.STATE.cache = {
       dashboard: all.dashboard,
       myflat: all.myflat,
@@ -756,85 +663,6 @@ function navigate(id, force, fromHash) {
   else if (id === 'admin') loadAdmin();
 }
 
-async function forceRefreshTab(btn) {
-  if (window.STATE.isSyncing) return;
-  const id = window.STATE.activeNav;
-  if (btn) {
-    btn.disabled = true;
-    btn.dataset.origHtml = btn.innerHTML;
-    btn.textContent = t('loading');
-  }
-  delete window.STATE.cache[id];
-  try {
-    await callApi('clearDriveCache', window.STATE.token);
-    navigate(id, true);
-  } catch (err) {
-    if (btn) {
-      btn.disabled = false;
-      if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
-    }
-    onGasError(err);
-  }
-}
-
-function isReadOnlyNavControl_(el) {
-  if (!el || el.tagName !== 'BUTTON') return false;
-  if (el.getAttribute('role') === 'tab' || el.classList.contains('pill-btn')) return true;
-  const onclick = el.getAttribute('onclick') || '';
-  return onclick.includes('navigate(') ||
-    onclick.includes('focusWorkFromPoint(') ||
-    onclick.includes('focusMeeting(') ||
-    onclick.includes('toggleAllServices(') ||
-    onclick.includes('clearAllTreasuryFilters(') ||
-    onclick.includes('toggleTreasuryMonthFilter(') ||
-    onclick.includes('window._trCatFilter=null') ||
-    onclick.includes('window._trQuotasAllMonths') ||
-    onclick.includes('window._pinBannerDismissed');
-}
-
-function applySyncReadOnlyState_() {
-  const main = document.getElementById('main-content');
-  if (!main) return;
-  const syncing = Boolean(window.STATE && window.STATE.isSyncing);
-  if (syncing) {
-    main.setAttribute('aria-busy', 'true');
-  } else {
-    main.removeAttribute('aria-busy');
-  }
-  const syncMsg = typeof t === 'function' ? t('syncing') : '';
-  const targets = main.querySelectorAll('form input, form select, form textarea, form button, button, select[onchange*="quickUpdate"], select[onchange*="changeRole"]');
-  targets.forEach(el => {
-    if (isReadOnlyNavControl_(el)) return;
-    if (syncing) {
-      if (!el.dataset.syncDisabled) {
-        el.dataset.syncDisabled = '1';
-        el.dataset.wasDisabled = el.disabled ? '1' : '0';
-        if (!el.getAttribute('title') && syncMsg) {
-          el.dataset.syncTitle = '1';
-          el.setAttribute('title', syncMsg);
-        }
-      }
-      el.disabled = true;
-    } else if (el.dataset.syncDisabled === '1') {
-      if (el.dataset.wasDisabled !== '1') el.disabled = false;
-      if (el.dataset.syncTitle === '1') {
-        el.removeAttribute('title');
-        delete el.dataset.syncTitle;
-      }
-      delete el.dataset.syncDisabled;
-      delete el.dataset.wasDisabled;
-    }
-  });
-  if (!syncing) {
-    const syncStatus = main.querySelector('.sync-status');
-    if (syncStatus && syncStatus.querySelector('.is-syncing')) {
-      syncStatus.remove();
-    }
-    const syncNotice = main.querySelector('.sync-notice');
-    if (syncNotice) syncNotice.remove();
-  }
-}
-
 function renderSectionFromCache_(id, res) {
   if (id === 'dashboard') renderDashboard_(res);
   else if (id === 'myflat') renderMyFlat_(res);
@@ -843,14 +671,10 @@ function renderSectionFromCache_(id, res) {
   else if (id === 'works') renderWorks_(res);
   else if (id === 'services') renderServices_(res);
   else if (id === 'admin') renderAdmin_(res);
-  applySyncReadOnlyState_();
 }
 
 function toolbarHtml_(title) {
-  const syncHtml = window.STATE.lastSyncAt
-    ? `<span class="sync-status"><span class="sync-dot"></span> ${escapeHtml(t('syncedNow'))}</span>`
-    : '';
-  return `<div class="section-toolbar"><h2 style="margin:0;font-size:18px;">${escapeHtml(title)}</h2><div class="toolbar-actions">${syncHtml}<button type="button" class="btn btn-sm" onclick="forceRefreshTab(this)">${icon('refresh')} ${t('refresh')}</button></div></div>`;
+  return `<div class="section-toolbar"><h2 style="margin:0;font-size:18px;">${escapeHtml(title)}</h2></div>`;
 }
 
 function onGasError(err, opts) {

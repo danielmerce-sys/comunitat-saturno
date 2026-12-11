@@ -109,7 +109,6 @@ function renderWorks_(res) {
     }
     window._focusWorkId = null;
   }
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 function focusWork(workId) {

@@ -280,6 +280,5 @@ function renderDashboard_(res) {
           </div>
         </div>`;
     })()}`;
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 

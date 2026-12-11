@@ -128,11 +128,9 @@ function renderMyFlat_(res) {
         </div>
       </form>
     </div>`;
-  if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
 }
 
 async function saveMyResident(form) {
-  if (window.STATE.isSyncing) { showToast(t('syncing')); return; }
   const btn = document.getElementById('btn-save-resident');
   if (btn) { btn.disabled = true; btn.textContent = t('saving'); }
   const payload = {
@@ -156,7 +154,6 @@ async function saveMyResident(form) {
 }
 
 async function saveMyFlat(form) {
-  if (window.STATE.isSyncing) { showToast(t('syncing')); return; }
   const btn = document.getElementById('btn-save-myflat');
   if (btn) { btn.disabled = true; btn.textContent = t('saving'); }
   const nom = document.getElementById('pf-nom').value.trim();
