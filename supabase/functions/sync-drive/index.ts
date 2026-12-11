@@ -493,6 +493,111 @@ Deno.serve(async (req: Request) => {
       return jsonRes({ ok: true, convFiles, comunicats, reglamentFiles }, 200, req);
     }
 
+    if (body.action === "read_reglament") {
+      const fileId = String(body.fileId || "").trim();
+      if (!fileId) {
+        return jsonRes({ ok: false, error: "MISSING_FILE_ID" }, 400, req);
+      }
+      const accessToken = await getGoogleAccessTokenCached();
+      const { data: cfgRow, error: cfgErr } = await admin
+        .from("comunitat_config")
+        .select("value")
+        .eq("key", "drive_folders")
+        .maybeSingle();
+      if (cfgErr) throw new Error(`CONFIG_LOOKUP_FAILED: ${cfgErr.message}`);
+      const folders = (cfgRow?.value || {}) as Record<string, string>;
+      const reglamentFiles = await listDriveFolder(accessToken, folders.REGLAMENT || "");
+      const target = reglamentFiles.find((f) => f.id === fileId);
+      if (!target) {
+        return jsonRes({ ok: false, error: "FILE_NOT_FOUND" }, 404, req);
+      }
+
+      if (target.mimeType === "application/vnd.google-apps.document") {
+        const expRes = await fetchWithTimeout(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text%2Fplain`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!expRes.ok) {
+          throw new Error(`DRIVE_EXPORT_ERROR: ${expRes.status}`);
+        }
+        const content = await expRes.text();
+        return jsonRes({
+          ok: true,
+          kind: "text",
+          id: target.id,
+          name: target.name,
+          mimeType: target.mimeType,
+          url: target.url,
+          content,
+        }, 200, req);
+      }
+
+      if (target.mimeType === "text/plain" || target.mimeType === "text/markdown") {
+        const mediaRes = await fetchWithTimeout(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!mediaRes.ok) {
+          throw new Error(`DRIVE_MEDIA_ERROR: ${mediaRes.status}`);
+        }
+        const content = await mediaRes.text();
+        return jsonRes({
+          ok: true,
+          kind: "text",
+          id: target.id,
+          name: target.name,
+          mimeType: target.mimeType,
+          url: target.url,
+          content,
+        }, 200, req);
+      }
+
+      if (target.mimeType === "application/pdf") {
+        const mediaRes = await fetchWithTimeout(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!mediaRes.ok) {
+          throw new Error(`DRIVE_PDF_ERROR: ${mediaRes.status}`);
+        }
+        const buf = new Uint8Array(await mediaRes.arrayBuffer());
+        if (buf.byteLength > MAX_UPLOAD_BYTES) {
+          return jsonRes({
+            ok: true,
+            kind: "link",
+            id: target.id,
+            name: target.name,
+            mimeType: target.mimeType,
+            url: target.url,
+          }, 200, req);
+        }
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < buf.length; i += chunkSize) {
+          binary += String.fromCharCode(...buf.subarray(i, i + chunkSize));
+        }
+        const base64 = btoa(binary);
+        return jsonRes({
+          ok: true,
+          kind: "pdf",
+          id: target.id,
+          name: target.name,
+          mimeType: target.mimeType,
+          url: target.url,
+          base64,
+        }, 200, req);
+      }
+
+      return jsonRes({
+        ok: true,
+        kind: "link",
+        id: target.id,
+        name: target.name,
+        mimeType: target.mimeType,
+        url: target.url,
+      }, 200, req);
+    }
+
     if (body.action === "upload_attachment") {
       const rawFileName = String(body.fileName || "").trim();
       const base64Data = String(body.base64Data || "");

@@ -1679,6 +1679,10 @@ const SUPABASE_ACTIONS = {
     return { ok: true };
   },
 
+  async readReglamentFile(_token, fileId) {
+    return await callSyncDriveEdge_({ action: 'read_reglament', fileId });
+  },
+
   async createConvocatoriaDoc(_token, payload) {
     openPrintableDocument_('Convocatòria', `<h1>CONVOCATÒRIA</h1><pre>${escapeHtml(JSON.stringify(payload, null, 2))}</pre>`);
     return { ok: true, printable: true };

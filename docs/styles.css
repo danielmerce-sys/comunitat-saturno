@@ -1054,3 +1054,34 @@ tr.drag-row-over-bottom td { box-shadow: inset 0 -2px 0 0 var(--primary); }
   .card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
 }
 
+.rules-reader-body {
+  font-size: 14.5px;
+  line-height: 1.68;
+  color: var(--text);
+  max-height: 68vh;
+  overflow-y: auto;
+  padding: 4px 8px 4px 0;
+}
+.rules-reader-body p {
+  margin: 0 0 10px;
+}
+.rules-heading {
+  margin: 18px 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+}
+.rules-heading:first-child {
+  margin-top: 0;
+}
+.rules-pdf-frame {
+  width: 100%;
+  height: 70vh;
+  min-height: 460px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff;
+}
+

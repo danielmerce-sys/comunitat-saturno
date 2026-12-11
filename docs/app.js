@@ -822,7 +822,7 @@ async function enterApp() {
       meetings: all.meetings,
       works: all.works,
       services: all.services,
-      rules: all.meetings ? { reglamentFiles: all.meetings.reglamentFiles || [] } : null,
+      rules: all.meetings ? { reglamentFiles: all.meetings.reglamentFiles || [], topics: all.meetings.topics || [] } : null,
       admin: all.admin
     };
     saveDataCache_();
