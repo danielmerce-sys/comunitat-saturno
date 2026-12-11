@@ -77,14 +77,18 @@ function meetingStatusBadge_(estat) {
 }
 
 function meetingStepperHtml_(estat) {
-  const steps = [
-    { key: 'Esborrany_Convocatoria', label: t('stepDraft') },
-    { key: 'Convocada', label: t('stepCalled') },
-    { key: 'Convocatoria_Validada', label: t('stepValidated') },
-    { key: 'Acta_Esborrany', label: t('stepActaDraft') },
-    { key: 'Acta_Aprovada', label: t('stepActaApproved') }
-  ];
-  const curIdx = estat === 'Tancada' ? 4 : Math.max(0, steps.findIndex(s => s.key === estat));
+  const isActa = (estat === 'Acta_Esborrany' || estat === 'Acta_Aprovada' || estat === 'Tancada');
+  const steps = isActa
+    ? [
+        { key: 'Acta_Esborrany', label: t('stepActaDraft') },
+        { key: 'Acta_Aprovada', label: t('stepActaApproved') }
+      ]
+    : [
+        { key: 'Esborrany_Convocatoria', label: t('stepDraft') },
+        { key: 'Convocada', label: t('stepCalled') },
+        { key: 'Convocatoria_Validada', label: t('stepValidated') }
+      ];
+  const curIdx = estat === 'Tancada' ? 1 : Math.max(0, steps.findIndex(s => s.key === estat));
   return `<div class="stepper" aria-label="${escapeHtml(t('colStatus'))}">
     ${steps.map((st, i) => {
       const cls = i < curIdx ? 'is-done' : (i === curIdx ? 'is-current' : '');
@@ -259,6 +263,7 @@ function renderMeetings_(res) {
 
   const renderPointCard_ = (r, pt, isApprovedActa, ptIdx = 0, ptTotal = 0) => {
     const canReorder = res.isBoard && (r.estat === 'Esborrany_Convocatoria' || r.estat === 'Convocada') && ptTotal > 1;
+    const ptHasActa = (r.estat === 'Acta_Esborrany' || r.estat === 'Acta_Aprovada' || r.estat === 'Tancada');
     return `
     <div class="point-card" ${canReorder ? `data-punt-id="${escapeHtml(pt.idPunt)}" draggable="true"` : ''}>
       <div class="point-card-header">
@@ -268,7 +273,7 @@ function renderMeetings_(res) {
             <button type="button" class="btn btn-sm btn-icon" onclick="moveMeetingPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}', -1)" ${ptIdx === 0 ? 'disabled' : ''} aria-label="Moure punt amunt">${icon('chevron-up')}</button>
             <button type="button" class="btn btn-sm btn-icon" onclick="moveMeetingPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}', 1)" ${ptIdx === ptTotal - 1 ? 'disabled' : ''} aria-label="Moure punt avall">${icon('chevron-down')}</button>
           ` : ''}
-          ${decisionBadge_(pt.decisio)}
+          ${ptHasActa ? decisionBadge_(pt.decisio) : ''}
           ${isApprovedActa && pt.decisio === 'Aprovat' && pt.requereixActuacio ? execBadge_(pt.estatExecucio) : ''}
         </div>
       </div>
@@ -295,7 +300,7 @@ function renderMeetings_(res) {
           const w = worksById[wId];
           const wLabel = w ? w.titol : wId;
           return `<button type="button" class="btn btn-sm btn-tonal-ok" onclick="focusWork('${escapeHtml(wId)}')" title="${escapeHtml(t('workLinkedBadge'))}">${icon('works')} ${escapeHtml(wLabel)}</button>`;
-        }).join('') : (res.isBoard && pt.requereixActuacio ? `<button type="button" class="btn btn-sm" onclick="runCreateWorkFromPoint(this, '${escapeHtml(pt.idPunt)}')">${icon('works')} ${escapeHtml(t('convertToWorkBtn'))}</button>` : '')}
+        }).join('') : (res.isBoard && ptHasActa && pt.requereixActuacio ? `<button type="button" class="btn btn-sm" onclick="runCreateWorkFromPoint(this, '${escapeHtml(pt.idPunt)}')">${icon('works')} ${escapeHtml(t('convertToWorkBtn'))}</button>` : '')}
         ${res.isBoard ? `<button type="button" class="btn btn-sm btn-icon" onclick="modalEditPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>` : ''}
         ${res.isBoard && !isApprovedActa && r.estat !== 'Convocatoria_Validada' ? `<button type="button" class="btn btn-sm btn-icon" onclick="runDeletePoint('${escapeHtml(pt.idPunt)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
       </div>
