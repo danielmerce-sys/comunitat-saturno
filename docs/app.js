@@ -153,38 +153,13 @@ function saveApiUrl() {
 }
 
 async function callApi(action, ...args) {
-  const url = getApiUrl();
-  if (!url) throw new Error('Falta configurar la URL d\'Apps Script.');
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('OFFLINE');
   }
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;
-  let resp;
-  try {
-    resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, args }),
-      signal: controller ? controller.signal : undefined
-    });
-  } catch (err) {
-    if (err && err.name === 'AbortError') throw new Error('TIMEOUT');
-    throw new Error('NETWORK');
-  } finally {
-    if (timer) clearTimeout(timer);
+  if (typeof window.callSupabaseApi === 'function') {
+    return await window.callSupabaseApi(action, ...args);
   }
-  const text = await resp.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (e) {
-    throw new Error(!resp.ok ? `HTTP_${resp.status}` : 'SERVER_INVALID_RESPONSE');
-  }
-  if (data && data.ok === false && data.error) {
-    throw new Error(data.error);
-  }
-  return data;
+  throw new Error('SUPABASE_API_NOT_LOADED');
 }
 
 function saveDataCache_() {

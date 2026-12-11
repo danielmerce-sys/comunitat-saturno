@@ -1,19 +1,16 @@
 # Comunitat Saturno — Portal de Gestió
 
-Portal web per a la comunitat de veïns **Comunitat Saturno** (Camí Nou, 14 · Caldes d'Estrac), construït 100 % dins l'ecosistema Google:
+Portal web per a la comunitat de veïns **Comunitat Saturno** (Camí Nou, 14 · Caldes d'Estrac), construït sobre **GitHub + Supabase**, amb **Google Drive** reservat únicament per a la consulta de fitxers finals:
 
-- **Google Sites**: Portal públic/privat de la comunitat (cost 0 €).
-- **Google Apps Script**: Motor web incrustat al Google Site.
-- **Google Sheets**: Un únic llibre mestre (`Comunitat saturno veins i despeses`).
-- **Google Drive & Docs**: Gestió documental d'actes, convocatòries, factures, certificats i extractes bancaris.
+- **GitHub Pages (`docs/`)**: Interfície web bilingüe (**CA / ES**) sense servidor intermediari.
+- **Supabase (`supabase/migrations/`)**: Base de dades PostgreSQL amb Row Level Security (RLS) i autenticació per correu electrònic (OTP).
+- **Google Drive**: Repositori de consulta dels documents finals (actes, convocatòries, certificats, pòlisses, factures i extractes).
+- **GitHub Actions (`.github/workflows/supabase-keepalive.yml`)**: Ping automàtic cada 3 dies per evitar la pausa per inactivitat del pla gratuït de Supabase.
 
 ## Estructura del codi
 
-- [appsscript.json](appsscript.json) — Configuració del projecte Apps Script (`Europe/Madrid`, V8, permisos WebApp).
-- [src/Config.gs](src/Config.gs) — IDs de carpetes Drive i funció `setupMasterWorkbook()` per inicialitzar pestanyes sense esborrar dades.
-- [src/Auth.gs](src/Auth.gs) — Autenticació per correu + PIN personal / codi temporal OTP i control de rols (`Veí`, `President`, `Secretari`).
-- [src/BankImport.gs](src/BankImport.gs) — Importador de CSV de CaixaBankNow amb detecció de duplicats per `ID_Hash` i auto-classificació.
-- [src/DataService.gs](src/DataService.gs) — API dels 7 mòduls del Dashboard.
-- [src/DocsGenerator.gs](src/DocsGenerator.gs) — Generador automàtic de Convocatòries, Actes i Certificats a Google Docs.
-- [src/Code.gs](src/Code.gs) — API JSON (`doPost()`) per a GitHub Pages i menú personalitzat al Google Sheet.
-- [docs/index.html](docs/index.html), [docs/styles.css](docs/styles.css), [docs/i18n.js](docs/i18n.js), [docs/app.js](docs/app.js) — Interfície web bilingüe (**CA / ES**) publicada a GitHub Pages.
+- [supabase/migrations/20261211000001_initial_schema.sql](supabase/migrations/20261211000001_initial_schema.sql) — Esquema PostgreSQL complet, funcions d'autorització i polítiques RLS.
+- [docs/supabase-api.js](docs/supabase-api.js) — Adaptador de dades, autenticació OTP, importació de CSV bancari i generació de documents imprimibles (PDF).
+- [docs/index.html](docs/index.html), [docs/styles.css](docs/styles.css), [docs/i18n.js](docs/i18n.js), [docs/app.js](docs/app.js) — Interfície web publicada a GitHub Pages.
+- [docs/modules/](docs/modules/) — Mòduls del Dashboard, El meu pis, Tresoreria, Reunions, Obres, Serveis i Administració.
+- [src/](src/) — Codi històric de Google Apps Script (conservat com a referència durant la transició).
