@@ -12,7 +12,7 @@ function renderAdmin_(res) {
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navAdmin'))}
     <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">${sheetBtn}<a class="btn" href="${escapeHtml(safeUrl_(res.driveUrl))}" target="_blank" rel="noopener">${icon('folder')} ${t('openDriveFolder')}</a><button type="button" class="btn btn-primary" id="btn-sync-drive" onclick="syncDriveNow()">${icon('refresh-cw')} ${t('syncDriveNow')}</button></div>
-    <div class="card"><h3 style="margin-top:0;">${t('ownersDirectory')}</h3><div class="table-wrap"><table class="mobile-cards"><thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th><th>${t('email')}</th><th>${t('phone')}</th><th>${escapeHtml(t('residentCol'))}</th><th>${t('colRole')}</th><th>PIN</th><th>${t('activeUserLabel')}</th><th>${t('colActions')}</th></tr></thead><tbody>
+    <div class="card"><h3 style="margin-top:0;">${t('ownersDirectory')}</h3><div class="table-wrap"><table class="mobile-cards"><thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th><th>${t('email')}</th><th>${t('phone')}</th><th>${escapeHtml(t('residentCol'))}</th><th>${t('colRole')}</th><th>${escapeHtml(t('passwordCol'))}</th><th>${t('activeUserLabel')}</th><th>${t('colActions')}</th></tr></thead><tbody>
     ${res.owners.map(o => {
       const isAct = String(o.actiu || 'Sí').toLowerCase() !== 'no';
       const r = o.resident || {};
@@ -30,7 +30,7 @@ function renderAdmin_(res) {
       const rHtml = (!isSameAsOwner && (rName || r.telefon || r.correu))
         ? `<div>${rName ? `<strong>${escapeHtml(rName)}</strong>` : ''}${r.telefon ? `<div><a href="tel:${escapeHtml(rTel)}">${escapeHtml(r.telefon)}</a></div>` : ''}${r.correu ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(r.correu)}</div>` : ''}</div>`
         : '—';
-      return `<tr><td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(o.pis)}</strong></td><td data-label="${escapeHtml(t('name'))}">${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td data-label="${escapeHtml(t('email'))}">${escapeHtml(o.correu)}</td><td data-label="${escapeHtml(t('phone'))}">${o.telefon ? `<a href="tel:${escapeHtml(o.telefon.replace(/\s+/g, ''))}">${escapeHtml(o.telefon)}</a>` : '—'}</td><td data-label="${escapeHtml(t('residentCol'))}">${rHtml}</td><td data-label="${escapeHtml(t('colRole'))}"><select aria-label="Rol ${escapeHtml(o.pis)}" data-pis="${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value, this.dataset.pis)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td data-label="PIN">${o.hasPin ? icon('check-circle') : '—'}</td><td data-label="${escapeHtml(t('activeUserLabel'))}"><span class="badge ${isAct ? 'badge-ok' : 'badge-danger'}">${escapeHtml(tVal(isAct ? 'Sí' : 'No'))}</span></td><td data-label="" style="white-space:nowrap;display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditOwner(${o.rowNumber})" aria-label="${escapeHtml(t('editOwnerTitle'))}">${icon('edit')}</button><button type="button" class="btn btn-sm" onclick="modalResetPin(${o.rowNumber})">${icon('lock')} ${t('setPinBtn')}</button></td></tr>`;
+      return `<tr><td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(o.pis)}</strong></td><td data-label="${escapeHtml(t('name'))}">${escapeHtml(o.nom)} ${escapeHtml(o.cognoms)}</td><td data-label="${escapeHtml(t('email'))}">${escapeHtml(o.correu)}</td><td data-label="${escapeHtml(t('phone'))}">${o.telefon ? `<a href="tel:${escapeHtml(o.telefon.replace(/\s+/g, ''))}">${escapeHtml(o.telefon)}</a>` : '—'}</td><td data-label="${escapeHtml(t('residentCol'))}">${rHtml}</td><td data-label="${escapeHtml(t('colRole'))}"><select aria-label="Rol ${escapeHtml(o.pis)}" data-pis="${escapeHtml(o.pis)}" onchange="changeRole(${o.rowNumber}, this.value, this.dataset.pis)" style="margin:0;padding:4px;min-height:32px;"><option value="Veí" ${o.rol === 'Veí' ? 'selected' : ''}>${escapeHtml(tVal('Veí'))}</option><option value="President" ${o.rol === 'President' ? 'selected' : ''}>${escapeHtml(tVal('President'))}</option><option value="Secretari" ${o.rol === 'Secretari' ? 'selected' : ''}>${escapeHtml(tVal('Secretari'))}</option></select></td><td data-label="${escapeHtml(t('passwordCol'))}">${o.hasPassword ? icon('check-circle') : '—'}</td><td data-label="${escapeHtml(t('activeUserLabel'))}"><span class="badge ${isAct ? 'badge-ok' : 'badge-danger'}">${escapeHtml(tVal(isAct ? 'Sí' : 'No'))}</span></td><td data-label="" style="white-space:nowrap;display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-icon" onclick="modalEditOwner(${o.rowNumber})" aria-label="${escapeHtml(t('editOwnerTitle'))}">${icon('edit')}</button><button type="button" class="btn btn-sm" onclick="resetOwnerPassword(${o.rowNumber})">${icon('lock')} ${t('resetPasswordBtn')}</button></td></tr>`;
     }).join('')}
     </tbody></table></div></div>`;
   if (typeof applySyncReadOnlyState_ === 'function') applySyncReadOnlyState_();
@@ -141,34 +141,17 @@ async function changeRole(rowNumber, rol, pis) {
   } catch (err) { onGasError(err); }
 }
 
-function modalResetPin(rowNumber) {
-  openModal(t('setPinTitle'), `
-    <form onsubmit="event.preventDefault(); submitResetPin(${rowNumber});">
-      <label for="m-adm-pin">${t('newPinRange')}</label><input id="m-adm-pin" minlength="4" maxlength="12" required>
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
-        <button type="submit" class="btn btn-primary">${t('save')}</button>
-      </div>
-    </form>`);
-}
-
-async function submitResetPin(rowNumber) {
+async function resetOwnerPassword(rowNumber) {
   const owners = (window.STATE.cache.admin && window.STATE.cache.admin.owners) || [];
   const o = owners.find(x => x.rowNumber === rowNumber);
-  const resetPin = document.getElementById('m-adm-pin').value.trim();
-  setModalBusy(true);
+  if (!o) return;
   try {
-    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, pis: o ? o.pis : undefined, resetPin });
-    closeModal();
-    if (window.STATE.session && window.STATE.session.rowNumber === rowNumber) {
-      window.STATE.session.hasPin = true;
-      try { localStorage.setItem('cs_sess', JSON.stringify({ token: window.STATE.token, session: window.STATE.session })); } catch (e) {}
-    }
+    await callApi('saveAdminOwner', window.STATE.token, { rowNumber, pis: o.pis, resetPassword: false });
+    o.hasPassword = false;
     showToast(t('savedOk'), 'ok');
-    navigate('admin', true);
+    renderAdmin_(window.STATE.cache.admin);
   } catch (err) {
-    setModalBusy(false);
-    showModalError(tErr(err.message));
+    showToast(tErr(err.message), 'error');
   }
 }
 

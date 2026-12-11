@@ -329,6 +329,7 @@ function openGeneratedDocModal(title, url, docName) {
 }
 
 function closeModal() {
+  if (window._mandatoryPasswordModal) return;
   const backdrop = document.getElementById('modal-backdrop');
   if (backdrop.classList.contains('hidden')) return;
   backdrop.classList.add('hidden');
@@ -427,7 +428,9 @@ async function doLogin() {
   msg.style.color = 'var(--muted)';
   msg.textContent = t('loading');
   try {
-    const res = await callApi('loginWithPin', email, pin);
+    const res = await callApi('loginWithPin', email, pin, Boolean(window._otpRequested));
+    window._otpRequested = false;
+    window._forcePasswordModal = Boolean(res.loggedInViaOtp || (res.session && res.session.hasPassword === false));
     msg.textContent = '';
     window.STATE.token = res.token;
     window.STATE.session = res.session;
@@ -613,6 +616,10 @@ async function enterApp() {
     document.getElementById('main-content').innerHTML = `<div class="card" data-loading-skeleton="1">${escapeHtml(t('loading'))}</div>`;
   }
 
+  if (window._forcePasswordModal || (s && s.hasPassword === false)) {
+    openMandatoryPasswordModal_();
+  }
+
   try {
     const all = await callApi('bootstrapAll', window.STATE.token);
     window.STATE.lastSyncAt = new Date();
@@ -644,6 +651,54 @@ async function enterApp() {
     }
   } catch (err) {
     onGasError(err);
+  }
+}
+
+function openMandatoryPasswordModal_() {
+  window._mandatoryPasswordModal = false;
+  openModal(t('setPasswordTitle'), `
+    <p style="margin-top:0;color:var(--muted);font-size:14px;">${escapeHtml(t('setPasswordDesc'))}</p>
+    <form onsubmit="event.preventDefault(); submitMandatoryPassword();">
+      <label for="m-pw-1">${escapeHtml(t('newPasswordLabel'))}</label>
+      <input id="m-pw-1" type="password" minlength="6" autocomplete="new-password" required>
+      <label for="m-pw-2">${escapeHtml(t('confirmPasswordLabel'))}</label>
+      <input id="m-pw-2" type="password" minlength="6" autocomplete="new-password" required>
+      <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+        <button type="submit" class="btn btn-primary">${escapeHtml(t('save'))}</button>
+      </div>
+    </form>`);
+  window._mandatoryPasswordModal = true;
+  const closeBtn = document.querySelector('#modal-backdrop .modal-header button');
+  if (closeBtn) closeBtn.classList.add('hidden');
+}
+
+async function submitMandatoryPassword() {
+  const pw1 = document.getElementById('m-pw-1').value;
+  const pw2 = document.getElementById('m-pw-2').value;
+  if (pw1.length < 6) {
+    showModalError(t('passwordTooShort'));
+    return;
+  }
+  if (pw1 !== pw2) {
+    showModalError(t('passwordMismatch'));
+    return;
+  }
+  setModalBusy(true);
+  try {
+    await callApi('setMyPassword', window.STATE.token, pw1);
+    window._mandatoryPasswordModal = false;
+    window._forcePasswordModal = false;
+    if (window.STATE.session) {
+      window.STATE.session.hasPassword = true;
+      try { localStorage.setItem('cs_sess', JSON.stringify({ token: window.STATE.token, session: window.STATE.session })); } catch (_e) {}
+    }
+    const closeBtn = document.querySelector('#modal-backdrop .modal-header button');
+    if (closeBtn) closeBtn.classList.remove('hidden');
+    closeModal();
+    showToast(t('passwordSavedOk'), 'ok');
+  } catch (err) {
+    setModalBusy(false);
+    showModalError(tErr(err.message));
   }
 }
 

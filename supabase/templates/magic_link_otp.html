@@ -1,52 +1,50 @@
 <!DOCTYPE html>
-<html lang="ca">
+<html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Codi d'accés · Comunitat Saturno</title>
+  <title>Código de acceso · Comunitat Saturno</title>
 </head>
 <body style="margin:0;padding:0;background-color:#f4f6f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f1f1f;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f6f9;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#ffffff;border-radius:16px;border:1px solid #e0e4ea;overflow:hidden;">
-          <!-- Capçalera -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#ffffff;border-radius:16px;border:1px solid #e0e4ea;overflow:hidden;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
+          <!-- Cabecera -->
           <tr>
             <td style="background-color:#0b57d0;padding:24px 28px;color:#ffffff;">
-              <div style="font-size:13px;opacity:0.9;letter-spacing:0.4px;text-transform:uppercase;">Comunitat Saturno</div>
-              <h1 style="margin:6px 0 0;font-size:20px;font-weight:600;line-height:1.3;">Codi d'accés al portal / Código de acceso</h1>
+              <div style="font-size:12px;opacity:0.9;letter-spacing:0.6px;text-transform:uppercase;font-weight:600;">Comunitat Saturno</div>
+              <h1 style="margin:6px 0 0;font-size:20px;font-weight:600;line-height:1.3;">Código de acceso al portal</h1>
             </td>
           </tr>
 
-          <!-- Cos -->
+          <!-- Cuerpo -->
           <tr>
             <td style="padding:28px;">
-              <p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#2d3136;">
-                Hola, introdueix aquest codi temporal de 6 dígits al portal de la comunitat per iniciar sessió:
-              </p>
-              <p style="margin:0 0 22px;font-size:14px;line-height:1.55;color:#5f6368;">
-                <em>Hola, introduce este código temporal de 6 dígitos en el portal de la comunidad para iniciar sesión:</em>
+              <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#2d3136;">
+                Hola,<br>
+                Introduce este código temporal de <strong>6 dígitos</strong> en el portal de la comunidad para iniciar sesión:
               </p>
 
-              <!-- Codi OTP -->
-              <div style="background-color:#f0f5ff;border:1px solid #c2d7ff;border-radius:12px;padding:18px;text-align:center;margin:0 0 22px;">
-                <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#0b57d0;">{{ .Token }}</span>
+              <!-- Código OTP -->
+              <div style="background-color:#f0f5ff;border:1px solid #c2d7ff;border-radius:12px;padding:20px 16px;text-align:center;margin:0 0 22px;">
+                <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;font-weight:700;letter-spacing:8px;color:#0b57d0;">{{ .Token }}</span>
               </div>
 
-              <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#5f6368;">
-                Aquest codi caduca en uns minuts. Si no has sol·licitat aquest accés, pots ignorar aquest correu.
+              <p style="margin:0 0 18px;font-size:13px;line-height:1.55;color:#5f6368;">
+                Este código caduca en unos minutos y es de un solo uso. Si no has solicitado este acceso, puedes ignorar este correo.
               </p>
-              <p style="margin:0;font-size:13px;line-height:1.5;color:#5f6368;">
-                <em>Este código caduca en unos minutos. Si no has solicitado este acceso, puedes ignorar este correo.</em>
-              </p>
+
+              <div style="text-align:center;margin-top:8px;">
+                <a href="https://danielmerce-sys.github.io/comunitat-saturno/" style="display:inline-block;background-color:#0b57d0;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:11px 22px;border-radius:999px;">Ir al portal de la comunidad</a>
+              </div>
             </td>
           </tr>
 
-          <!-- Peu -->
+          <!-- Pie -->
           <tr>
             <td style="background-color:#f8fafd;padding:16px 28px;border-top:1px solid #e0e4ea;font-size:12px;color:#5f6368;text-align:center;">
-              Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac<br>
-              <a href="https://danielmerce-sys.github.io/comunitat-saturno/" style="color:#0b57d0;text-decoration:none;">Obrir el Portal</a>
+              Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac
             </td>
           </tr>
         </table>

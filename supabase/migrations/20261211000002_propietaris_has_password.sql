@@ -1,0 +1,2 @@
+ALTER TABLE public.propietaris
+ADD COLUMN IF NOT EXISTS has_password BOOLEAN NOT NULL DEFAULT false;

@@ -60,6 +60,7 @@ async function getCurrentSessionProfile() {
     telefon: owner.telefon || '',
     rol: owner.rol || 'Veí',
     idioma: owner.idioma || 'ca',
+    hasPassword: Boolean(owner.has_password),
     isBoard: isBoardRole(owner.rol)
   };
 }
@@ -161,14 +162,47 @@ const SUPABASE_ACTIONS = {
     return { ok: true };
   },
 
-  async loginWithPin(email, pin) {
+  async loginWithPin(email, pin, viaOtp) {
     const sb = getSupabase();
     const clean = String(email || '').trim().toLowerCase();
     const code = String(pin || '').trim();
-    const { data, error } = await sb.auth.verifyOtp({ email: clean, token: code, type: 'email' });
-    if (error) throw new Error(error.message);
+    let data = null;
+    let usedOtp = Boolean(viaOtp);
+
+    if (usedOtp) {
+      const res = await sb.auth.verifyOtp({ email: clean, token: code, type: 'email' });
+      if (res.error) throw new Error(res.error.message);
+      data = res.data;
+    } else {
+      const pwRes = await sb.auth.signInWithPassword({ email: clean, password: code });
+      if (pwRes.error) {
+        if (/^\d{6}$/.test(code)) {
+          const otpRes = await sb.auth.verifyOtp({ email: clean, token: code, type: 'email' });
+          if (otpRes.error) throw new Error(otpRes.error.message);
+          data = otpRes.data;
+          usedOtp = true;
+        } else {
+          throw new Error(pwRes.error.message);
+        }
+      } else {
+        data = pwRes.data;
+      }
+    }
+
     const prof = await getCurrentSessionProfile();
-    return { ok: true, token: data.session.access_token, session: prof };
+    return { ok: true, token: data.session.access_token, session: prof, loggedInViaOtp: usedOtp };
+  },
+
+  async setMyPassword(_token, newPassword) {
+    const pw = String(newPassword || '');
+    if (pw.length < 6) throw new Error('PASSWORD_TOO_SHORT');
+    const sb = getSupabase();
+    const prof = await getCurrentSessionProfile();
+    const { error: authErr } = await sb.auth.updateUser({ password: pw });
+    if (authErr) throw new Error(authErr.message);
+    const { error: dbErr } = await sb.from('propietaris').update({ has_password: true }).eq('pis', prof.pis);
+    if (dbErr) throw new Error(dbErr.message);
+    return { ok: true };
   },
 
   async logoutSession() {
@@ -1031,6 +1065,7 @@ const SUPABASE_ACTIONS = {
         telefon: o.telefon,
         rol: o.rol,
         idioma: o.idioma,
+        hasPassword: Boolean(o.has_password),
         actiu: o.actiu
       }))
     };
@@ -1045,6 +1080,7 @@ const SUPABASE_ACTIONS = {
     if (payload.cognoms !== undefined) update.cognoms = payload.cognoms;
     if (payload.telefon !== undefined) update.telefon = payload.telefon;
     if (payload.actiu !== undefined) update.actiu = Boolean(payload.actiu);
+    if (payload.resetPassword !== undefined) update.has_password = Boolean(payload.resetPassword);
     if (payload.correu !== undefined) {
       const clean = String(payload.correu || '').trim().toLowerCase();
       update.correu = clean;
