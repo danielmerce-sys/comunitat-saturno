@@ -681,7 +681,7 @@ function doLogout(reasonMsg) {
   }
 }
 
-const VALID_ROUTES = ['dashboard', 'myflat', 'treasury', 'meetings', 'works', 'services', 'rules', 'admin'];
+const VALID_ROUTES = ['dashboard', 'myflat', 'treasury', 'meetings', 'notices', 'works', 'services', 'rules', 'admin'];
 
 window.addEventListener('hashchange', function() {
   if (!window.STATE.token) return;
@@ -820,6 +820,7 @@ async function enterApp() {
       treasury: all.treasury,
       currentQuotas: all.treasury ? { year: all.treasury.quotaYear, quotas: all.treasury.quotas } : null,
       meetings: all.meetings,
+      notices: all.meetings ? { comunicats: all.meetings.comunicats || [] } : null,
       works: all.works,
       services: all.services,
       rules: all.meetings ? { reglamentFiles: all.meetings.reglamentFiles || [], topics: all.meetings.topics || [] } : null,
@@ -922,6 +923,7 @@ function renderSidebar() {
     { id: 'myflat', icon: icon('myflat'), label: t('navMyFlat') },
     { id: 'treasury', icon: icon('treasury'), label: t('navTreasury') },
     { id: 'meetings', icon: icon('meetings'), label: t('navMeetings') },
+    { id: 'notices', icon: icon('bell'), label: t('navNotices') },
     { id: 'works', icon: icon('works'), label: t('navWorks') },
     { id: 'services', icon: icon('services'), label: t('navServices') },
     { id: 'rules', icon: icon('scale'), label: t('navRules') }
@@ -965,6 +967,7 @@ function navigate(id, force, fromHash) {
   else if (id === 'myflat') loadMyFlat();
   else if (id === 'treasury') loadTreasury(getCurrentYearSuffix_());
   else if (id === 'meetings') loadMeetings();
+  else if (id === 'notices') loadNotices();
   else if (id === 'works') loadWorks();
   else if (id === 'services') loadServices();
   else if (id === 'rules') loadRules();
@@ -976,6 +979,7 @@ function renderSectionFromCache_(id, res) {
   else if (id === 'myflat') renderMyFlat_(res);
   else if (id === 'treasury') renderTreasury_(res);
   else if (id === 'meetings') renderMeetings_(res);
+  else if (id === 'notices') renderNotices_(res);
   else if (id === 'works') renderWorks_(res);
   else if (id === 'services') renderServices_(res);
   else if (id === 'rules') renderRules_(res);

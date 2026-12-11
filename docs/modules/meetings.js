@@ -616,12 +616,6 @@ function renderMeetings_(res) {
         </details>`;
     }).join('');
 
-    // 3. Comunicats i circulars (a part)
-    const comunicatsList = (res.comunicats || []).concat(res.altresDocs || []).filter(f => matchesSearch(f.name));
-    const comunicatsHtml = comunicatsList.length === 0
-      ? '<div class="empty-state">—</div>'
-      : `<div class="doc-list" style="margin-bottom:0;">${comunicatsList.map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>`;
-
     tabHtml = guideHtml + `
       <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
         <input type="search" id="docs-search-input" value="${escapeHtml(window._docsSearch || '')}" placeholder="${escapeHtml(t('searchDocsPlaceholder'))}" oninput="window._docsSearch=this.value; renderMeetings_(window.STATE.cache.meetings);" style="flex:1;min-width:200px;margin:0;">
@@ -633,10 +627,6 @@ function renderMeetings_(res) {
       <div class="card">
         <h3 style="margin-top:0;">${icon('meetings')} ${escapeHtml(t('meetingsByYearTitle'))}</h3>
         ${meetingsYearsHtml}
-      </div>
-      <div class="card">
-        <h3 style="margin-top:0;">${icon('file')} ${escapeHtml(t('comunicatsTitle'))}</h3>
-        ${comunicatsHtml}
       </div>`;
   }
 

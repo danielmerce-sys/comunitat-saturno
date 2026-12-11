@@ -235,7 +235,10 @@ function renderDashboard_(res) {
     </div>
 
     <div class="card">
-      <h3 class="card-title-row"><span class="card-title-icon">${icon('file')}</span> ${t('normativeAndServicesTitle')}</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <h3 class="card-title-row" style="margin:0;"><span class="card-title-icon">${icon('file')}</span> ${t('normativeAndServicesTitle')}</h3>
+        <button type="button" class="btn btn-sm" onclick="navigate('notices')">${escapeHtml(t('viewAllNotices'))}</button>
+      </div>
       <div class="doc-list">
         ${(() => {
           const reg = res.reglament || (mt.altresDocs || []).find(f => /reglamen/i.test(f.name));
