@@ -89,38 +89,48 @@ function renderWorks_(res) {
   allWorks.forEach(w => { worksById[w.id] = w; });
   const ca = res.currentActa;
   const caPoints = (ca && ca.punts) || [];
+  const caWorkPoints = caPoints.filter(pt => String(pt.idActuacioObra || '').trim() !== '');
+  const caUnlinkedPoints = caPoints.filter(pt => String(pt.idActuacioObra || '').trim() === '');
+  const renderActaPointCard = (pt) => {
+    const linkedIds = String(pt.idActuacioObra || '').split(',').map(s => s.trim()).filter(Boolean);
+    const linkedWork = linkedIds.length > 0 ? worksById[linkedIds[0]] : null;
+    return `
+      <div class="point-card">
+        <div class="point-card-header">
+          <div class="point-card-title">${pt.ordre}. ${escapeHtml(pt.titol)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${decisionBadge_(pt.decisio)}
+            ${pt.decisio === 'Aprovat' ? execBadge_(pt.estatExecucio) : ''}
+          </div>
+        </div>
+        ${pt.detallAcord || pt.descripcio ? `<div class="point-card-desc">${escapeHtml(pt.detallAcord || pt.descripcio)}</div>` : ''}
+        <div class="point-card-actions">
+          ${linkedIds.length > 0
+            ? `<span class="badge badge-ok">${icon('works')} ${escapeHtml(linkedWork ? `${linkedWork.titol} (${tVal(linkedWork.estat)})` : linkedIds.join(', '))}</span>`
+            : `<button type="button" class="btn btn-sm btn-primary" data-action="work-create-from-point" data-id="${escapeHtml(pt.idPunt)}">${icon('plus')} ${escapeHtml(t('registerAsWorkBtn'))}</button>`}
+        </div>
+      </div>`;
+  };
   const currentActaHtml = ca ? `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">${icon('meetings')} ${escapeHtml(t('currentActaWorksTitle'))} (${caPoints.length})</h3>
+          <h3 style="margin:0;">${icon('meetings')} ${escapeHtml(t('currentActaWorksTitle'))} (${caWorkPoints.length})</h3>
           <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(formatShortDate_(ca.data))} · ${escapeHtml(tVal(ca.tipus))}</div>
         </div>
         ${ca.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(safeUrl_(ca.docActaUrl))}" target="_blank" rel="noopener">${icon('external-link')} ${escapeHtml(t('viewActaDoc'))}</a>` : ''}
       </div>
-      ${caPoints.length === 0 ? `<div class="empty-state">${escapeHtml(t('noCurrentActaWorks'))}</div>` : `
+      ${caWorkPoints.length === 0 ? `<div class="empty-state">${escapeHtml(t('noCurrentActaWorks'))}</div>` : `
         <div class="point-list">
-          ${caPoints.map(pt => {
-            const linkedIds = String(pt.idActuacioObra || '').split(',').map(s => s.trim()).filter(Boolean);
-            const linkedWork = linkedIds.length > 0 ? worksById[linkedIds[0]] : null;
-            return `
-              <div class="point-card">
-                <div class="point-card-header">
-                  <div class="point-card-title">${pt.ordre}. ${escapeHtml(pt.titol)}</div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                    ${decisionBadge_(pt.decisio)}
-                    ${pt.decisio === 'Aprovat' ? execBadge_(pt.estatExecucio) : ''}
-                  </div>
-                </div>
-                ${pt.detallAcord || pt.descripcio ? `<div class="point-card-desc">${escapeHtml(pt.detallAcord || pt.descripcio)}</div>` : ''}
-                <div class="point-card-actions">
-                  ${linkedIds.length > 0
-                    ? `<span class="badge badge-ok">${icon('works')} ${escapeHtml(linkedWork ? `${linkedWork.titol} (${tVal(linkedWork.estat)})` : linkedIds.join(', '))}</span>`
-                    : (res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" data-action="work-create-from-point" data-id="${escapeHtml(pt.idPunt)}">${icon('plus')} ${escapeHtml(t('registerAsWorkBtn'))}</button>` : `<span class="badge">${escapeHtml(t('pendingLabel'))}</span>`)}
-                </div>
-              </div>`;
-          }).join('')}
+          ${caWorkPoints.map(renderActaPointCard).join('')}
         </div>`}
+      ${res.isBoard && caUnlinkedPoints.length > 0 ? `
+        <details style="margin-top:12px;">
+          <summary style="cursor:pointer;font-size:13px;color:var(--muted);font-weight:500;">${escapeHtml(t('otherActaPointsUnlinked'))} (${caUnlinkedPoints.length})</summary>
+          <div class="point-list" style="margin-top:10px;">
+            ${caUnlinkedPoints.map(renderActaPointCard).join('')}
+          </div>
+        </details>` : ''}
     </div>` : '';
 
   document.getElementById('main-content').innerHTML = `
