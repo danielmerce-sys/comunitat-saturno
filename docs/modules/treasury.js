@@ -69,8 +69,27 @@ function formatDateShort_(str) {
 }
 
 function renderTreasury_(res) {
+  if (!res) return;
   const cats = ['Quota / Ingrés', 'Derrama', 'Neteja', 'Subministraments · Llum', 'Subministraments · Aigua', 'Assegurança', 'Manteniment bancari', 'Taxes i Administració', 'Reformes i Reparacions', 'Altres'];
   window._treasuryCats = cats;
+
+  if (!window._trTab) window._trTab = 'MOVS';
+  if (!window._trLimit) window._trLimit = 80;
+  const subTabsHtml = `
+    <div class="filter-pills" style="margin-bottom:14px;">
+      <button type="button" class="pill-btn ${window._trTab === 'MOVS' ? 'active' : ''}" onclick="window._trTab='MOVS'; renderTreasury_(window.STATE.cache.treasury);">${icon('trending-up')} ${t('tabMovements')}</button>
+      <button type="button" class="pill-btn ${window._trTab === 'QUOTAS' ? 'active' : ''}" onclick="window._trTab='QUOTAS'; renderTreasury_(window.STATE.cache.treasury);">${icon('myflat')} ${t('tabQuotas')}</button>
+      <button type="button" class="pill-btn ${window._trTab === 'DERRAMES' ? 'active' : ''}" onclick="window._trTab='DERRAMES'; renderTreasury_(window.STATE.cache.treasury);">${icon('alert')} ${t('tabDerrames')}</button>
+    </div>`;
+
+  if (window._trTab === 'QUOTAS') {
+    renderQuotasTab_(res, subTabsHtml);
+    return;
+  }
+  if (window._trTab === 'DERRAMES') {
+    renderDerramesTab_(res, subTabsHtml);
+    return;
+  }
 
   const allMovs = res.movements || [];
   const yearsSet = new Set();
@@ -124,24 +143,6 @@ function renderTreasury_(res) {
 
   // Filtre de taula (inclou filtre per categoria clicable)
   const catFilter = window._trCatFilter || null;
-
-  if (!window._trTab) window._trTab = 'MOVS';
-  if (!window._trLimit) window._trLimit = 80;
-  const subTabsHtml = `
-    <div class="filter-pills" style="margin-bottom:14px;">
-      <button type="button" class="pill-btn ${window._trTab === 'MOVS' ? 'active' : ''}" onclick="window._trTab='MOVS'; renderTreasury_(window.STATE.cache.treasury);">${icon('trending-up')} ${t('tabMovements')}</button>
-      <button type="button" class="pill-btn ${window._trTab === 'QUOTAS' ? 'active' : ''}" onclick="window._trTab='QUOTAS'; renderTreasury_(window.STATE.cache.treasury);">${icon('myflat')} ${t('tabQuotas')}</button>
-      <button type="button" class="pill-btn ${window._trTab === 'DERRAMES' ? 'active' : ''}" onclick="window._trTab='DERRAMES'; renderTreasury_(window.STATE.cache.treasury);">${icon('alert')} ${t('tabDerrames')}</button>
-    </div>`;
-
-  if (window._trTab === 'QUOTAS') {
-    renderQuotasTab_(res, subTabsHtml);
-    return;
-  }
-  if (window._trTab === 'DERRAMES') {
-    renderDerramesTab_(res, subTabsHtml);
-    return;
-  }
 
   const monthFilter = window._trMonth || null; // 1..12
   const movsAfterFilters = getFilteredTreasuryMovs_(allMovs);
@@ -423,16 +424,9 @@ function formatPis_(val) {
   return s;
 }
 
-function renderQuotasTab_(res, subTabsHtml) {
-  const yr = res.quotaYear || getCurrentYearSuffix_();
-  const avail = res.availableQuotaYears || [];
-  const allYrChoices = getQuotaYearChoices_(avail);
-  const quotas = res.quotas || [];
-  const myPis = (window.STATE.session && window.STATE.session.pis || '').trim().toLowerCase();
-  const showAll = Boolean(window._trQuotasAllMonths);
+function getQuotaDefs_(showAll) {
   const monthNames = t('monthsShort');
-
-  const qDefs = showAll
+  return showAll
     ? monthNames.map((lbl, idx) => ({ label: lbl, idx, col: idx + 4 }))
     : [
         { label: `T1 (${monthNames[0]})`, idx: 0, col: 4 },
@@ -440,6 +434,72 @@ function renderQuotasTab_(res, subTabsHtml) {
         { label: `T3 (${monthNames[6]})`, idx: 6, col: 10 },
         { label: `T4 (${monthNames[9]})`, idx: 9, col: 13 }
       ];
+}
+
+function buildQuotasCardBodyHtml_(res, showAll, hasOtherMonths) {
+  const yr = res.quotaYear || getCurrentYearSuffix_();
+  const quotas = res.quotas || [];
+  const myPis = (window.STATE.session && window.STATE.session.pis || '').trim().toLowerCase();
+  const qDefs = getQuotaDefs_(showAll);
+  const qCheckIndices = [0, 3, 6, 9];
+  const otherMonths = hasOtherMonths !== undefined
+    ? hasOtherMonths
+    : quotas.some(q => (q.months || []).some((m, idx) => !qCheckIndices.includes(idx) && m && m.val !== ''));
+
+  return `
+    ${otherMonths && !showAll ? `<p style="margin:0 0 10px;font-size:12px;color:var(--muted);">ℹ️ ${escapeHtml(t('otherMonthsNote'))}</p>` : ''}
+    <div class="table-wrap">
+      <table class="mobile-cards">
+        <thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th>${qDefs.map(d => `<th>${escapeHtml(d.label)}</th>`).join('')}<th>Total</th></tr></thead>
+        <tbody>
+          ${quotas.map(q => {
+            const pisLabel = formatPis_(q.pis);
+            const isMine = myPis && pisLabel.toLowerCase() === myPis;
+            return `<tr class="${isMine ? 'row-highlight' : ''}">
+            <td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(pisLabel)}</strong></td>
+            <td data-label="${escapeHtml(t('name'))}">${escapeHtml(q.nom)}</td>
+            ${qDefs.map(d => {
+              const m = (q.months && q.months[d.idx]) || { val: '', colIndex: d.col };
+              const v = m.val || '';
+              const cls = v ? 'badge-ok' : 'badge-warn';
+              const txt = v ? (isNaN(Number(v)) ? v : `${v} €`) : '—';
+              return res.isBoard
+                ? `<td data-label="${escapeHtml(d.label)}"><button type="button" class="btn btn-sm btn-quota-cell ${v ? '' : 'badge-warn'}" data-yr="${escapeHtml(yr)}" data-row="${q.rowNumber}" data-col="${d.col}" data-pis="${escapeHtml(pisLabel)}" data-label="${escapeHtml(d.label)}" data-val="${escapeHtml(v)}" onclick="modalEditQuota_(this.dataset.yr, Number(this.dataset.row), Number(this.dataset.col), this.dataset.pis, this.dataset.label, this.dataset.val)">${escapeHtml(txt)}</button></td>`
+                : `<td data-label="${escapeHtml(d.label)}"><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
+            }).join('')}
+            <td data-label="Total"><strong>${escapeHtml(q.total || '0')} €</strong></td>
+          </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function toggleQuotasAllMonths_() {
+  const res = window.STATE && window.STATE.cache && window.STATE.cache.treasury;
+  if (!res) {
+    loadTreasury(getCurrentYearSuffix_());
+    return;
+  }
+  window._trQuotasAllMonths = !window._trQuotasAllMonths;
+  const showAll = Boolean(window._trQuotasAllMonths);
+  const btn = document.getElementById('btn-toggle-quotas-months');
+  const card = document.getElementById('quotas-table-card');
+  if (btn && card) {
+    btn.textContent = showAll ? t('showQuarterly') : t('showAllMonths');
+    btn.setAttribute('aria-pressed', showAll ? 'true' : 'false');
+    card.innerHTML = buildQuotasCardBodyHtml_(res, showAll);
+  } else {
+    renderTreasury_(res);
+  }
+}
+
+function renderQuotasTab_(res, subTabsHtml) {
+  const yr = res.quotaYear || getCurrentYearSuffix_();
+  const avail = res.availableQuotaYears || [];
+  const allYrChoices = getQuotaYearChoices_(avail);
+  const quotas = res.quotas || [];
+  const showAll = Boolean(window._trQuotasAllMonths);
 
   const qCheckIndices = [0, 3, 6, 9];
   let totalCobrat = 0, pisosOk = 0, quotesPendents = 0, hasOtherMonths = false;
@@ -449,7 +509,7 @@ function renderQuotasTab_(res, subTabsHtml) {
     let paidCount = 0;
     qCheckIndices.forEach(idx => {
       const hasAny = [0, 1, 2].some(off => {
-        const m = q.months[idx + off];
+        const m = q.months && q.months[idx + off];
         return m && m.val !== '';
       });
       if (hasAny) paidCount++;
@@ -479,7 +539,7 @@ function renderQuotasTab_(res, subTabsHtml) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         ${res.isBoard && quotas.length > 0 ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalBatchQuotas_('${yr}')">${icon('edit')} ${escapeHtml(t('batchQuotasBtn'))}</button>` : ''}
-        ${quotas.length > 0 ? `<button type="button" class="btn btn-sm" onclick="window._trQuotasAllMonths=!window._trQuotasAllMonths; renderTreasury_(window.STATE.cache.treasury);">${escapeHtml(showAll ? t('showQuarterly') : t('showAllMonths'))}</button>` : ''}
+        ${quotas.length > 0 ? `<button type="button" id="btn-toggle-quotas-months" class="btn btn-sm" aria-pressed="${showAll ? 'true' : 'false'}" onclick="toggleQuotasAllMonths_()">${escapeHtml(showAll ? t('showQuarterly') : t('showAllMonths'))}</button>` : ''}
       </div>
     </div>
 
@@ -489,33 +549,8 @@ function renderQuotasTab_(res, subTabsHtml) {
         <div class="card"><div class="kpi-label">${t('paidFlats')}</div><div class="kpi-val">${kpiPisosOk} / ${kpiTotalFlats}</div></div>
         <div class="card"><div class="kpi-label">${t('pendingQuotas')}</div><div class="kpi-val" style="color:${kpiQuotesPendents > 0 ? 'var(--warning)' : 'var(--success)'};">${kpiQuotesPendents}</div></div>
       </div>
-      <div class="card">
-        ${hasOtherMonths && !showAll ? `<p style="margin:0 0 10px;font-size:12px;color:var(--muted);">ℹ️ ${escapeHtml(t('otherMonthsNote'))}</p>` : ''}
-        <div class="table-wrap">
-          <table class="mobile-cards">
-            <thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th>${qDefs.map(d => `<th>${escapeHtml(d.label)}</th>`).join('')}<th>Total</th></tr></thead>
-            <tbody>
-              ${quotas.map(q => {
-                const pisLabel = formatPis_(q.pis);
-                const isMine = myPis && pisLabel.toLowerCase() === myPis;
-                return `<tr class="${isMine ? 'row-highlight' : ''}">
-                <td data-label="${escapeHtml(t('colFlat'))}"><strong>${escapeHtml(pisLabel)}</strong></td>
-                <td data-label="${escapeHtml(t('name'))}">${escapeHtml(q.nom)}</td>
-                ${qDefs.map(d => {
-                  const m = q.months[d.idx] || { val: '', colIndex: d.col };
-                  const v = m.val || '';
-                  const cls = v ? 'badge-ok' : 'badge-warn';
-                  const txt = v ? (isNaN(Number(v)) ? v : `${v} €`) : '—';
-                  return res.isBoard
-                    ? `<td data-label="${escapeHtml(d.label)}"><button type="button" class="btn btn-sm btn-quota-cell ${v ? '' : 'badge-warn'}" data-yr="${escapeHtml(yr)}" data-row="${q.rowNumber}" data-col="${d.col}" data-pis="${escapeHtml(pisLabel)}" data-label="${escapeHtml(d.label)}" data-val="${escapeHtml(v)}" onclick="modalEditQuota_(this.dataset.yr, Number(this.dataset.row), Number(this.dataset.col), this.dataset.pis, this.dataset.label, this.dataset.val)">${escapeHtml(txt)}</button></td>`
-                    : `<td data-label="${escapeHtml(d.label)}"><span class="badge ${cls}">${escapeHtml(txt)}</span></td>`;
-                }).join('')}
-                <td data-label="Total"><strong>${escapeHtml(q.total || '0')} €</strong></td>
-              </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
+      <div class="card" id="quotas-table-card">
+        ${buildQuotasCardBodyHtml_(res, showAll, hasOtherMonths)}
       </div>
     `}`;
 }
@@ -551,16 +586,8 @@ function modalBatchQuotas_(yr) {
   const tr = window.STATE.cache.treasury || {};
   const quotas = tr.quotas || [];
   if (quotas.length === 0) return;
-  const monthNames = t('monthsShort');
   const showAll = Boolean(window._trQuotasAllMonths);
-  const qDefs = showAll
-    ? monthNames.map((lbl, idx) => ({ label: lbl, idx, col: idx + 4 }))
-    : [
-        { label: `T1 (${monthNames[0]})`, idx: 0, col: 4 },
-        { label: `T2 (${monthNames[3]})`, idx: 3, col: 7 },
-        { label: `T3 (${monthNames[6]})`, idx: 6, col: 10 },
-        { label: `T4 (${monthNames[9]})`, idx: 9, col: 13 }
-      ];
+  const qDefs = getQuotaDefs_(showAll);
   const curMonthIdx = new Date().getMonth();
   const defaultIdx = showAll ? curMonthIdx : (curMonthIdx < 3 ? 0 : curMonthIdx < 6 ? 3 : curMonthIdx < 9 ? 6 : 9);
   const firstDef = qDefs.find(d => d.idx === defaultIdx) || qDefs[0];
@@ -653,11 +680,33 @@ async function createQuotaYear_(yr) {
   } catch (err) { onGasError(err); }
 }
 
+function getDerramaStats_(der) {
+  if (der && der.stats) return der.stats;
+  const pagaments = (der && der.pagaments) || [];
+  let totalAssignat = 0, totalPagat = 0, pisosPagats = 0, pisosPendents = 0, pisosExempts = 0;
+  pagaments.forEach(p => {
+    if (p.estat === 'Exempt') { pisosExempts++; return; }
+    totalAssignat += Number(p.importAssignat) || 0;
+    totalPagat += Number(p.importPagat) || 0;
+    if (p.estat === 'Pagat') pisosPagats++;
+    else pisosPendents++;
+  });
+  return {
+    totalAssignat: Math.round(totalAssignat * 100) / 100,
+    totalPagat: Math.round(totalPagat * 100) / 100,
+    totalPendent: Math.max(0, Math.round((totalAssignat - totalPagat) * 100) / 100),
+    pisosTotal: pagaments.length - pisosExempts,
+    pisosPagats,
+    pisosPendents
+  };
+}
+
 function renderDerramesTab_(res, subTabsHtml) {
   const derrames = res.derrames || [];
   const myPis = (window.STATE.session && window.STATE.session.pis || '').trim().toLowerCase();
   let sel = derrames.find(d => d.idDerrama === window._trDerramaId) || derrames[0] || null;
   if (sel) window._trDerramaId = sel.idDerrama;
+  const st = sel ? getDerramaStats_(sel) : null;
 
   const works = (window.STATE.cache.works && window.STATE.cache.works.works) || null;
   if (!works && !window._wkSilentFetch) {
@@ -705,10 +754,10 @@ function renderDerramesTab_(res, subTabsHtml) {
       </div>
 
       <div class="grid-kpi">
-        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaExpected'))}</div><div class="kpi-val">${escapeHtml(formatEur(sel.stats.totalAssignat))}</div></div>
-        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaCollected'))}</div><div class="kpi-val" style="color:var(--success);">${escapeHtml(formatEur(sel.stats.totalPagat))}</div></div>
-        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaPending'))}</div><div class="kpi-val" style="color:${sel.stats.totalPendent > 0 ? 'var(--warning)' : 'var(--success)'};">${escapeHtml(formatEur(sel.stats.totalPendent))}</div></div>
-        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaFlatsPaid'))}</div><div class="kpi-val">${sel.stats.pisosPagats} / ${sel.stats.pisosTotal}</div></div>
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaExpected'))}</div><div class="kpi-val">${escapeHtml(formatEur(st.totalAssignat))}</div></div>
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaCollected'))}</div><div class="kpi-val" style="color:var(--success);">${escapeHtml(formatEur(st.totalPagat))}</div></div>
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaPending'))}</div><div class="kpi-val" style="color:${st.totalPendent > 0 ? 'var(--warning)' : 'var(--success)'};">${escapeHtml(formatEur(st.totalPendent))}</div></div>
+        <div class="card"><div class="kpi-label">${escapeHtml(t('derramaFlatsPaid'))}</div><div class="kpi-val">${st.pisosPagats} / ${st.pisosTotal}</div></div>
       </div>
 
       <div class="card">

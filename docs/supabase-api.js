@@ -7,6 +7,52 @@ const SUPABASE_URL = 'https://iapyvnmtuozorceouiyf.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_JB6ZCzeeThGpr2MXBw82jw_9QxRVidZ';
 
 let _sbClient = null;
+let _driveDocsCache = null;
+let _driveDocsPromise = null;
+
+async function fetchDriveDocs() {
+  if (_driveDocsCache && (Date.now() - _driveDocsCache.ts) < 60000) {
+    return _driveDocsCache.data;
+  }
+  if (_driveDocsPromise) return _driveDocsPromise;
+
+  _driveDocsPromise = (async () => {
+    try {
+      const sb = getSupabase();
+      const { data } = await sb.auth.getSession();
+      const accessToken = data && data.session && data.session.access_token;
+      if (!accessToken) return { convFiles: [], comunicats: [], reglamentFiles: [] };
+
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/sync-drive`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ action: 'list' })
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload || !payload.ok) {
+        return { convFiles: [], comunicats: [], reglamentFiles: [] };
+      }
+      const docs = {
+        convFiles: Array.isArray(payload.convFiles) ? payload.convFiles : [],
+        comunicats: Array.isArray(payload.comunicats) ? payload.comunicats : [],
+        reglamentFiles: Array.isArray(payload.reglamentFiles) ? payload.reglamentFiles : []
+      };
+      _driveDocsCache = { ts: Date.now(), data: docs };
+      return docs;
+    } catch (err) {
+      console.warn('[DriveDocs]', err);
+      return { convFiles: [], comunicats: [], reglamentFiles: [] };
+    } finally {
+      _driveDocsPromise = null;
+    }
+  })();
+
+  return _driveDocsPromise;
+}
 function getSupabase() {
   if (_sbClient) return _sbClient;
   if (!window.supabase || !window.supabase.createClient) {
@@ -149,6 +195,16 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function computeDerramaPaymentStatus(assignat, pagat, explicit) {
+  if (explicit === 'Exempt') return 'Exempt';
+  const a = Number(assignat) || 0;
+  const p = Number(pagat) || 0;
+  if (a <= 0) return 'Exempt';
+  if (p >= a) return 'Pagat';
+  if (p > 0) return 'Parcial';
+  return 'Pendent';
+}
+
 const SUPABASE_ACTIONS = {
   async requestPinCode(email) {
     const sb = getSupabase();
@@ -234,14 +290,15 @@ const SUPABASE_ACTIONS = {
   async getDashboardData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: cfgRows }, { data: movs }, { data: temas }, { data: reuns }, { data: servs }, { data: quotes }, { data: derPags }] = await Promise.all([
+    const [{ data: cfgRows }, { data: movs }, { data: temas }, { data: reuns }, { data: servs }, { data: quotes }, { data: derPags }, driveDocs] = await Promise.all([
       sb.from('comunitat_config').select('*'),
       sb.from('moviments_banc').select('*').order('data', { ascending: false }),
       sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }),
       sb.from('reunions').select('*').order('data', { ascending: false }),
       sb.from('serveis_config').select('*'),
       sb.from('quotes_anuals').select('*').eq('any_suffix', String(new Date().getFullYear()).slice(-2)).eq('pis', prof.pis),
-      sb.from('derrames_pagaments').select('*').eq('pis', prof.pis)
+      sb.from('derrames_pagaments').select('*').eq('pis', prof.pis),
+      fetchDriveDocs()
     ]);
 
     const cfg = {};
@@ -292,8 +349,8 @@ const SUPABASE_ACTIONS = {
       latestActa: (reuns || []).find(r => r.estat === 'Acta_Aprovada') || latestReu,
       latestActaDoc: latestReu && latestReu.doc_acta_url ? { name: `${latestReu.data}-Acta`, url: latestReu.doc_acta_url } : null,
       latestConvDoc: latestReu && latestReu.doc_convocatoria_url ? { name: `${latestReu.data}-Convocatòria`, url: latestReu.doc_convocatoria_url } : null,
-      comunicats: [],
-      reglament: [],
+      comunicats: (driveDocs.comunicats || []).slice(0, 5),
+      reglament: (driveDocs.reglamentFiles || [])[0] || null,
       myQuarters: qStatus,
       myPendingDerrames: (derPags || []).filter(d => d.estat !== 'Pagat').length,
       servicesSummary: servs || [],
@@ -465,17 +522,69 @@ const SUPABASE_ACTIONS = {
     const pagByDer = {};
     (derPags || []).forEach(p => {
       if (!pagByDer[p.id_derrama]) pagByDer[p.id_derrama] = [];
+      const assignat = Number(p.import_assignat) || 0;
+      const pagat = Number(p.import_pagat) || 0;
       pagByDer[p.id_derrama].push({
         idDerrama: p.id_derrama,
         pis: p.pis,
         nom: p.nom,
-        importAssignat: Number(p.import_assignat),
-        importPagat: Number(p.import_pagat),
+        importAssignat: assignat,
+        importPagat: pagat,
+        importPendent: Math.max(0, Math.round((assignat - pagat) * 100) / 100),
         dataPagament: p.data_pagament || '',
-        estat: p.estat,
+        estat: computeDerramaPaymentStatus(assignat, pagat, p.estat),
         idMovimentBanc: p.id_moviment_banc || '',
         notes: p.notes || ''
       });
+    });
+
+    const derramesList = (ders || []).map(d => {
+      const pagaments = pagByDer[d.id_derrama] || [];
+      let totalAssignat = 0;
+      let totalPagat = 0;
+      let pisosPagats = 0;
+      let pisosPendents = 0;
+      let pisosExempts = 0;
+      pagaments.forEach(p => {
+        if (p.estat === 'Exempt') {
+          pisosExempts++;
+          return;
+        }
+        totalAssignat += p.importAssignat;
+        totalPagat += p.importPagat;
+        if (p.estat === 'Pagat') pisosPagats++;
+        else pisosPendents++;
+      });
+      return {
+        idDerrama: d.id_derrama,
+        titol: d.titol,
+        descripcio: d.descripcio,
+        any: d.any_num,
+        importTotal: Number(d.import_total) || Math.round(totalAssignat * 100) / 100,
+        importPerPis: Number(d.import_per_pis) || 0,
+        dataLimit: d.data_limit || '',
+        estat: d.estat,
+        idObra: d.id_obra || '',
+        idPuntActa: d.id_punt_acta || '',
+        dataCreacio: d.data_creacio || '',
+        stats: {
+          totalAssignat: Math.round(totalAssignat * 100) / 100,
+          totalPagat: Math.round(totalPagat * 100) / 100,
+          totalPendent: Math.max(0, Math.round((totalAssignat - totalPagat) * 100) / 100),
+          pisosTotal: pagaments.length - pisosExempts,
+          pisosPagats,
+          pisosPendents
+        },
+        pagaments
+      };
+    });
+
+    const orderRank = { Activa: 0, Planificada: 1, Tancada: 2 };
+    derramesList.sort((a, b) => {
+      const ra = orderRank[a.estat] !== undefined ? orderRank[a.estat] : 9;
+      const rb = orderRank[b.estat] !== undefined ? orderRank[b.estat] : 9;
+      if (ra !== rb) return ra - rb;
+      return String(b.dataLimit || b.dataCreacio || '').localeCompare(String(a.dataLimit || a.dataCreacio || ''));
     });
 
     const pendingReview = (movs || []).filter(m => String(m.estat_conciliacio || '').toLowerCase().includes('pendent')).length;
@@ -508,20 +617,7 @@ const SUPABASE_ACTIONS = {
       quotasSummary,
       bancoFiles: [],
       taxesFiles: [],
-      derrames: (ders || []).map(d => ({
-        idDerrama: d.id_derrama,
-        titol: d.titol,
-        descripcio: d.descripcio,
-        any: d.any_num,
-        importTotal: Number(d.import_total),
-        importPerPis: Number(d.import_per_pis),
-        dataLimit: d.data_limit || '',
-        estat: d.estat,
-        idObra: d.id_obra || '',
-        idPuntActa: d.id_punt_acta || '',
-        dataCreacio: d.data_creacio || '',
-        pagaments: pagByDer[d.id_derrama] || []
-      }))
+      derrames: derramesList
     };
   },
 
@@ -603,13 +699,35 @@ const SUPABASE_ACTIONS = {
     throw new Error('En la versió Supabase, puja el fitxer CSV directament amb el botó "Importar CSV".');
   },
 
-  async updateBankMovement(_token, idHash, categoria, estat, referencia) {
-    const { error } = await getSupabase().from('moviments_banc').update({
+  async updateBankMovement(_token, idHash, categoria, estat, referencia, linkDerrama) {
+    const sb = getSupabase();
+    const { error } = await sb.from('moviments_banc').update({
       categoria,
       estat_conciliacio: estat,
       referencia_pis_factura: referencia || ''
     }).eq('id_hash', idHash);
     if (error) throw new Error(error.message);
+
+    if (linkDerrama && linkDerrama.idDerrama && linkDerrama.pis) {
+      const [{ data: mov }, { data: cur }] = await Promise.all([
+        sb.from('moviments_banc').select('import,data').eq('id_hash', idHash).maybeSingle(),
+        sb.from('derrames_pagaments').select('import_assignat,import_pagat,id_moviment_banc').eq('id_derrama', linkDerrama.idDerrama).eq('pis', linkDerrama.pis).maybeSingle()
+      ]);
+      if (mov && cur && cur.id_moviment_banc !== idHash) {
+        const assignat = Number(cur.import_assignat) || 0;
+        const prevPagat = Number(cur.import_pagat) || 0;
+        const addAmt = Math.max(0, Number(mov.import) || 0);
+        const newPagat = Math.round((prevPagat + addAmt) * 100) / 100;
+        const newEstat = computeDerramaPaymentStatus(assignat, newPagat, '');
+        const { error: dErr } = await sb.from('derrames_pagaments').update({
+          import_pagat: newPagat,
+          data_pagament: mov.data || new Date().toISOString().slice(0, 10),
+          estat: newEstat,
+          id_moviment_banc: idHash
+        }).eq('id_derrama', linkDerrama.idDerrama).eq('pis', linkDerrama.pis);
+        if (dErr) throw new Error(dErr.message);
+      }
+    }
     return { ok: true };
   },
 
@@ -617,13 +735,14 @@ const SUPABASE_ACTIONS = {
     const sb = getSupabase();
     const id = payload.idDerrama || genShortId('DER');
     const isNew = !payload.idDerrama;
+    const perPis = Number(payload.importPerPis) || 0;
     const { error } = await sb.from('derrames').upsert({
       id_derrama: id,
       titol: payload.titol,
       descripcio: payload.descripcio || '',
       any_num: Number(payload.any) || new Date().getFullYear(),
       import_total: Number(payload.importTotal) || 0,
-      import_per_pis: Number(payload.importPerPis) || 0,
+      import_per_pis: perPis,
       data_limit: payload.dataLimit || null,
       estat: payload.estat || 'Planificada',
       id_obra: payload.idObra || '',
@@ -632,17 +751,26 @@ const SUPABASE_ACTIONS = {
     if (error) throw new Error(error.message);
 
     if (isNew) {
-      const { data: owners } = await sb.from('propietaris').select('pis,nom,cognoms').order('id');
-      const perPis = Number(payload.importPerPis) || 0;
+      const { data: owners, error: oErr } = await sb.from('propietaris').select('pis,nom,cognoms').eq('actiu', true).order('id');
+      if (oErr) throw new Error(oErr.message);
       const pags = (owners || []).map(o => ({
         id_derrama: id,
         pis: o.pis,
         nom: `${o.nom} ${o.cognoms}`.trim(),
         import_assignat: perPis,
         import_pagat: 0,
-        estat: 'Pendent'
+        estat: perPis <= 0 ? 'Exempt' : 'Pendent'
       }));
-      if (pags.length > 0) await sb.from('derrames_pagaments').insert(pags);
+      if (pags.length > 0) {
+        const { error: pErr } = await sb.from('derrames_pagaments').insert(pags);
+        if (pErr) throw new Error(pErr.message);
+      }
+    } else if (payload.updatePendingAmounts && perPis >= 0) {
+      const { error: uErr } = await sb.from('derrames_pagaments')
+        .update({ import_assignat: perPis })
+        .eq('id_derrama', id)
+        .eq('estat', 'Pendent');
+      if (uErr) throw new Error(uErr.message);
     }
     return { ok: true, idDerrama: id };
   },
@@ -654,15 +782,33 @@ const SUPABASE_ACTIONS = {
   },
 
   async updateDerramaPayment(_token, payload) {
-    const { error } = await getSupabase().from('derrames_pagaments').update({
-      import_pagat: Number(payload.importPagat) || 0,
-      data_pagament: payload.dataPagament || null,
-      estat: payload.estat || 'Pendent',
-      id_moviment_banc: payload.idMovimentBanc || null,
-      notes: payload.notes || ''
+    const sb = getSupabase();
+    const { data: cur, error: fetchErr } = await sb.from('derrames_pagaments')
+      .select('import_assignat,import_pagat,data_pagament,id_moviment_banc,notes')
+      .eq('id_derrama', payload.idDerrama)
+      .eq('pis', payload.pis)
+      .maybeSingle();
+    if (fetchErr) throw new Error(fetchErr.message);
+
+    const assignat = payload.importAssignat !== undefined ? (Number(payload.importAssignat) || 0) : (Number(cur?.import_assignat) || 0);
+    const pagat = payload.importPagat !== undefined ? (Number(payload.importPagat) || 0) : (Number(cur?.import_pagat) || 0);
+    const estat = computeDerramaPaymentStatus(assignat, pagat, payload.estat === 'Exempt' ? 'Exempt' : '');
+    const dataPag = payload.dataPagament !== undefined
+      ? (payload.dataPagament || null)
+      : (pagat > 0 ? (cur?.data_pagament || new Date().toISOString().slice(0, 10)) : null);
+    const idMov = payload.idMovimentBanc !== undefined ? (payload.idMovimentBanc || null) : (cur?.id_moviment_banc || null);
+    const notes = payload.notes !== undefined ? (payload.notes || '') : (cur?.notes || '');
+
+    const { error } = await sb.from('derrames_pagaments').update({
+      import_assignat: assignat,
+      import_pagat: pagat,
+      data_pagament: dataPag,
+      estat,
+      id_moviment_banc: idMov,
+      notes
     }).eq('id_derrama', payload.idDerrama).eq('pis', payload.pis);
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, estat };
   },
 
   async updateDerramaPaymentsBatch(_token, idDerrama, entries) {
@@ -675,11 +821,12 @@ const SUPABASE_ACTIONS = {
   async getMeetingsData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: reuns }, { data: punts }, { data: temas }, { data: docs }] = await Promise.all([
+    const [{ data: reuns }, { data: punts }, { data: temas }, { data: docs }, driveDocs] = await Promise.all([
       sb.from('reunions').select('*').order('ordre', { ascending: true }).order('data', { ascending: false }),
       sb.from('punts_reunio').select('*').order('ordre', { ascending: true }),
       sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }),
-      sb.from('actuacions_documents').select('*').order('data_alta', { ascending: false })
+      sb.from('actuacions_documents').select('*').order('data_alta', { ascending: false }),
+      fetchDriveDocs()
     ]);
 
     const puntsByReu = {};
@@ -706,6 +853,31 @@ const SUPABASE_ACTIONS = {
 
     const totalAct = (punts || []).filter(p => p.requereix_actuacio).length;
     const doneAct = (punts || []).filter(p => p.requereix_actuacio && p.estat_execucio === 'Fet').length;
+
+    const sortDescByName = (a, b) => String(b.name || '').localeCompare(String(a.name || ''));
+    const convFiles = driveDocs.convFiles || [];
+    const convocatories = convFiles.filter(f => String(f.name || '').toLowerCase().includes('convocat')).sort(sortDescByName);
+    const actes = convFiles.filter(f => String(f.name || '').toLowerCase().includes('acta')).sort(sortDescByName);
+    const altresDocs = convFiles
+      .filter(f => !String(f.name || '').toLowerCase().includes('convocat') && !String(f.name || '').toLowerCase().includes('acta'))
+      .concat(driveDocs.reglamentFiles || []);
+
+    (reuns || []).forEach(r => {
+      if (r.doc_convocatoria_url && !convocatories.some(f => (r.doc_convocatoria_id && f.id === r.doc_convocatoria_id) || f.url === r.doc_convocatoria_url)) {
+        convocatories.push({
+          id: r.doc_convocatoria_id || `conv_${r.id_reunio}`,
+          name: `${r.data}-Convocatòria (${r.tipus || 'Ordinària'})`,
+          url: r.doc_convocatoria_url
+        });
+      }
+      if (r.doc_acta_url && !actes.some(f => (r.doc_acta_id && f.id === r.doc_acta_id) || f.url === r.doc_acta_url)) {
+        actes.push({
+          id: r.doc_acta_id || `acta_${r.id_reunio}`,
+          name: `${r.data}-Acta (${r.tipus || 'Ordinària'})`,
+          url: r.doc_acta_url
+        });
+      }
+    });
 
     return {
       ok: true,
@@ -740,9 +912,10 @@ const SUPABASE_ACTIONS = {
         pending: totalAct - doneAct,
         pct: totalAct > 0 ? Math.round((doneAct / totalAct) * 100) : 100
       },
-      actes: [],
-      convocatories: [],
-      altresDocs: [],
+      actes,
+      convocatories,
+      altresDocs,
+      comunicats: driveDocs.comunicats || [],
       documents: (docs || []).map(d => ({
         idRelacio: d.id_relacio,
         tipusEntitat: d.tipus_entitat,
