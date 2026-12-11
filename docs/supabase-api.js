@@ -1780,9 +1780,12 @@ const SUPABASE_ACTIONS = {
   },
 
   async saveWorkItem(_token, payload) {
+    const sb = getSupabase();
     const id = payload.id || genShortId('OBR');
+    const estat = payload.estat || 'Aprovat';
     const enllac = payload.enllacDrive !== undefined ? payload.enllacDrive : (payload.enllac || '');
-    const { error } = await getSupabase().from('reformes_incidencies').upsert({
+    const today = new Date().toISOString().slice(0, 10);
+    const { error } = await sb.from('reformes_incidencies').upsert({
       id,
       any_num: Number(payload.any) || new Date().getFullYear(),
       titol: payload.titol,
@@ -1790,11 +1793,28 @@ const SUPABASE_ACTIONS = {
       proveidor: payload.proveidor || '',
       pressupost_eur: Number(payload.pressupost) || 0,
       import_final_eur: Number(payload.importFinal) || 0,
-      estat: payload.estat || 'Pendent',
+      estat,
       enllac_drive: enllac,
-      data_actualitzacio: new Date().toISOString().slice(0, 10)
+      data_actualitzacio: today
     }, { onConflict: 'id' });
     if (error) throw new Error(error.message);
+
+    // Sincronitzar punts d'acta vinculats quan l'obra passa a Finalitzat o Pagat
+    if (estat === 'Finalitzat' || estat === 'Pagat') {
+      const { data: linkedPts } = await sb
+        .from('punts_reunio')
+        .select('id_punt,id_actuacio_obra,estat_execucio')
+        .ilike('id_actuacio_obra', `%${id}%`);
+      const toDoneIds = (linkedPts || [])
+        .filter(p => p.estat_execucio !== 'Fet' && String(p.id_actuacio_obra || '').split(',').map(s => s.trim()).includes(id))
+        .map(p => p.id_punt);
+      if (toDoneIds.length > 0) {
+        await sb.from('punts_reunio')
+          .update({ estat_execucio: 'Fet', data_compliment: today })
+          .in('id_punt', toDoneIds);
+      }
+    }
+
     return { ok: true, id };
   },
 
