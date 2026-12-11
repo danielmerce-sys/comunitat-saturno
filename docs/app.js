@@ -869,3 +869,121 @@ function onGasError(err, opts) {
   }
 }
 
+/**
+ * Attaches HTML5 and touch drag-and-drop reordering to items inside a container.
+ * @param {Object} opts
+ * @param {HTMLElement} opts.container
+ * @param {string} opts.itemSelector
+ * @param {string} [opts.handleSelector]
+ * @param {string} [opts.draggingClass='dragging']
+ * @param {string} [opts.overTopClass='drag-over-top']
+ * @param {string} [opts.overBottomClass='drag-over-bottom']
+ * @param {boolean} [opts.stopPropagation=false]
+ * @param {Function} opts.onReorder
+ */
+function initDragReorder_(opts) {
+  const container = opts && opts.container;
+  if (!container) return;
+  const itemSelector = opts.itemSelector;
+  const draggingClass = opts.draggingClass || 'dragging';
+  const overTopClass = opts.overTopClass || 'drag-over-top';
+  const overBottomClass = opts.overBottomClass || 'drag-over-bottom';
+  const stopProp = Boolean(opts.stopPropagation);
+
+  let dragEl = null;
+  let touchTarget = null;
+  let touchAfter = false;
+
+  const items = Array.from(container.querySelectorAll(itemSelector));
+  const clearIndicators = () => {
+    items.forEach(el => el.classList.remove(overTopClass, overBottomClass));
+  };
+
+  items.forEach(item => {
+    item.addEventListener('dragstart', e => {
+      if (e.target && e.target.closest && e.target.closest('[draggable="true"]') !== item) return;
+      if (stopProp) e.stopPropagation();
+      dragEl = item;
+      item.classList.add(draggingClass);
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', '');
+      }
+    });
+    item.addEventListener('dragend', e => {
+      if (stopProp) e.stopPropagation();
+      item.classList.remove(draggingClass);
+      clearIndicators();
+      dragEl = null;
+    });
+    item.addEventListener('dragover', e => {
+      if (!dragEl || dragEl === item || dragEl.parentElement !== item.parentElement) return;
+      e.preventDefault();
+      if (stopProp) e.stopPropagation();
+      clearIndicators();
+      const rect = item.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      item.classList.add(after ? overBottomClass : overTopClass);
+    });
+    item.addEventListener('dragleave', e => {
+      if (stopProp) e.stopPropagation();
+      item.classList.remove(overTopClass, overBottomClass);
+    });
+    item.addEventListener('drop', e => {
+      if (!dragEl || dragEl === item || dragEl.parentElement !== item.parentElement) return;
+      e.preventDefault();
+      if (stopProp) e.stopPropagation();
+      clearIndicators();
+      const rect = item.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      const parent = item.parentElement;
+      parent.insertBefore(dragEl, after ? item.nextSibling : item);
+      if (typeof opts.onReorder === 'function') opts.onReorder(parent, dragEl);
+    });
+
+    const handle = opts.handleSelector ? item.querySelector(opts.handleSelector) : null;
+    if (handle) {
+      handle.addEventListener('touchstart', e => {
+        if (stopProp) e.stopPropagation();
+        dragEl = item;
+        touchTarget = null;
+        item.classList.add(draggingClass);
+      }, { passive: true });
+      handle.addEventListener('touchmove', e => {
+        if (!dragEl || !e.touches[0]) return;
+        e.preventDefault();
+        if (stopProp) e.stopPropagation();
+        const t = e.touches[0];
+        const over = document.elementFromPoint(t.clientX, t.clientY);
+        const rawTarget = over && over.closest ? over.closest(itemSelector) : null;
+        const target = (rawTarget && rawTarget.parentElement === dragEl.parentElement) ? rawTarget : null;
+        clearIndicators();
+        if (target && target !== dragEl) {
+          const rect = target.getBoundingClientRect();
+          const after = (t.clientY - rect.top) > rect.height / 2;
+          target.classList.add(after ? overBottomClass : overTopClass);
+          touchTarget = target;
+          touchAfter = after;
+        } else {
+          touchTarget = null;
+        }
+      }, { passive: false });
+      const finishTouch = () => {
+        if (!dragEl) return;
+        if (touchTarget && touchTarget !== dragEl) {
+          const parent = dragEl.parentElement;
+          parent.insertBefore(dragEl, touchAfter ? touchTarget.nextSibling : touchTarget);
+          if (typeof opts.onReorder === 'function') opts.onReorder(parent, dragEl);
+        }
+        dragEl.classList.remove(draggingClass);
+        clearIndicators();
+        dragEl = null;
+        touchTarget = null;
+      };
+      handle.addEventListener('touchend', finishTouch);
+      handle.addEventListener('touchcancel', finishTouch);
+    }
+  });
+}
+
+

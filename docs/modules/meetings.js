@@ -157,6 +157,68 @@ function resetMeetingsOrder() {
   callApi('saveMeetingsOrder', window.STATE.token, []).catch(() => {});
 }
 
+function initMeetingsDragDrop_() {
+  const list = document.getElementById('meetings-list');
+  if (list && list.querySelectorAll('details.md-accordion[draggable="true"]').length > 1) {
+    initDragReorder_({
+      container: list,
+      itemSelector: 'details.md-accordion[data-meeting-id]',
+      handleSelector: '.md-accordion-summary .md-drag-handle',
+      onReorder: (container) => {
+        const mt = window.STATE.cache.meetings;
+        if (!mt || !Array.isArray(mt.reunions)) return;
+        const newVisibleOrder = Array.from(container.querySelectorAll('details.md-accordion[data-meeting-id]'))
+          .map(el => el.getAttribute('data-meeting-id'))
+          .filter(Boolean);
+        const visibleSet = new Set(newVisibleOrder);
+        const byId = {};
+        mt.reunions.forEach(r => { byId[r.idReunio] = r; });
+        let vi = 0;
+        mt.reunions = mt.reunions.map(r => visibleSet.has(r.idReunio) ? byId[newVisibleOrder[vi++]] : r);
+        mt.hasCustomOrder = true;
+        saveDataCache_();
+        const cards = Array.from(container.querySelectorAll('details.md-accordion[data-meeting-id]'));
+        cards.forEach((card, i) => {
+          const btns = card.querySelectorAll('.md-accordion-right button[onclick*="moveMeeting"]');
+          if (btns[0]) btns[0].disabled = (i === 0);
+          if (btns[1]) btns[1].disabled = (i === cards.length - 1);
+        });
+        const order = mt.reunions.map(r => r.idReunio);
+        callApi('saveMeetingsOrder', window.STATE.token, order).catch(() => {});
+      }
+    });
+  }
+
+  document.querySelectorAll('.point-list[data-meeting-id]').forEach(pointList => {
+    if (pointList.querySelectorAll('.point-card[data-punt-id][draggable="true"]').length < 2) return;
+    initDragReorder_({
+      container: pointList,
+      itemSelector: '.point-card[data-punt-id]',
+      handleSelector: '.md-drag-handle',
+      stopPropagation: true,
+      onReorder: (pl) => {
+        const idReunio = pl.getAttribute('data-meeting-id');
+        const mt = window.STATE.cache.meetings;
+        if (!mt || !Array.isArray(mt.reunions)) return;
+        const r = mt.reunions.find(x => x.idReunio === idReunio);
+        if (!r || !Array.isArray(r.punts)) return;
+        const orderedIds = Array.from(pl.querySelectorAll('.point-card[data-punt-id]'))
+          .map(el => el.getAttribute('data-punt-id'))
+          .filter(Boolean);
+        const byId = {};
+        r.punts.forEach(p => { byId[p.idPunt] = p; });
+        const reordered = orderedIds.map(id => byId[id]).filter(Boolean);
+        reordered.forEach((p, i) => { p.ordre = i + 1; });
+        r.punts = reordered;
+        saveDataCache_();
+        window._focusMeetingId = idReunio;
+        renderMeetings_(mt);
+        callApi('reorderMeetingPoints', window.STATE.token, orderedIds).catch(err => onGasError(err));
+      }
+    });
+  });
+}
+
 function renderMeetings_(res) {
   if (window._activeMeetingRoomId) {
     const target = (res.reunions || []).find(r => r.idReunio === window._activeMeetingRoomId);
@@ -198,9 +260,9 @@ function renderMeetings_(res) {
   const renderPointCard_ = (r, pt, isApprovedActa, ptIdx = 0, ptTotal = 0) => {
     const canReorder = res.isBoard && (r.estat === 'Esborrany_Convocatoria' || r.estat === 'Convocada') && ptTotal > 1;
     return `
-    <div class="point-card">
+    <div class="point-card" ${canReorder ? `data-punt-id="${escapeHtml(pt.idPunt)}" draggable="true"` : ''}>
       <div class="point-card-header">
-        <div class="point-card-title">${pt.ordre}. ${escapeHtml(pt.titol)} ${pt.afegitEnReunio ? `<span class="badge badge-info">${escapeHtml(t('addedInMeetingBadge'))}</span>` : ''}</div>
+        <div class="point-card-title">${canReorder ? `<span class="md-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : ''}${pt.ordre}. ${escapeHtml(pt.titol)} ${pt.afegitEnReunio ? `<span class="badge badge-info">${escapeHtml(t('addedInMeetingBadge'))}</span>` : ''}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           ${canReorder ? `
             <button type="button" class="btn btn-sm btn-icon" onclick="moveMeetingPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}', -1)" ${ptIdx === 0 ? 'disabled' : ''} aria-label="Moure punt amunt">${icon('chevron-up')}</button>
@@ -279,14 +341,16 @@ function renderMeetings_(res) {
         groupBlock(t('deferredPointsSection'), 'badge-warn', deferredPts) +
         groupBlock(t('infoPointsSection'), '', otherPts);
     } else {
-      pointsHtml = `<div class="point-list">${punts.map((pt, pIdx) => renderPointCard_(r, pt, isApprovedActa, pIdx, punts.length)).join('')}</div>`;
+      pointsHtml = `<div class="point-list" data-meeting-id="${escapeHtml(r.idReunio)}">${punts.map((pt, pIdx) => renderPointCard_(r, pt, isApprovedActa, pIdx, punts.length)).join('')}</div>`;
     }
 
     const isFocusedMeeting = window._focusMeetingId && window._focusMeetingId === r.idReunio;
+    const canReorderMeeting = res.isBoard && listLen > 1;
     return `
-      <details class="card md-accordion ${isFocusedMeeting ? 'row-highlight' : ''}" data-meeting-id="${escapeHtml(r.idReunio)}" ${isFocusedMeeting || idx === 0 ? 'open' : ''}>
+      <details class="card md-accordion ${isFocusedMeeting ? 'row-highlight' : ''}" data-meeting-id="${escapeHtml(r.idReunio)}" ${canReorderMeeting ? 'draggable="true"' : ''} ${isFocusedMeeting || idx === 0 ? 'open' : ''}>
         <summary class="md-accordion-summary">
           <div class="md-accordion-title">
+            ${canReorderMeeting ? `<span class="md-drag-handle" title="Arrossegar / Arrastrar" onclick="event.preventDefault(); event.stopPropagation();">⋮⋮</span>` : ''}
             <span>${icon('meetings')} ${escapeHtml(formatShortDate_(r.data))} · ${escapeHtml(tVal(r.tipus))}</span>
             ${meetingStatusBadge_(r.estat)}
             ${r.convocatoriaVersio > 0 && !hasActa ? `<span class="badge">v${r.convocatoriaVersio}</span>` : ''}
@@ -382,7 +446,7 @@ function renderMeetings_(res) {
           <h3 style="margin:0;">${escapeHtml(t('tabConvocatories'))} (${convocatoriesList.length})</h3>
           <button type="button" class="btn btn-sm btn-primary" onclick="modalNewMeeting()">${icon('plus')} ${escapeHtml(t('newConvocatoria'))}</button>
         </div>` : '';
-      tabHtml = guideHtml + convBar + convocatoriesList.map((r, idx) => renderMeetingCard(r, idx, convocatoriesList.length, false)).join('');
+      tabHtml = guideHtml + convBar + `<div id="meetings-list">${convocatoriesList.map((r, idx) => renderMeetingCard(r, idx, convocatoriesList.length, false)).join('')}</div>`;
     }
   } else if (tab === 'ACTES') {
     const boardActesActions = (res.isBoard && res.hasCustomOrder) ? `
@@ -411,7 +475,7 @@ function renderMeetings_(res) {
     if (actesList.length === 0) {
       tabHtml = guideHtml + `${summaryHtml}<div class="empty-state"><p style="margin:0;">${escapeHtml(t('noActesYet'))}</p></div>`;
     } else {
-      tabHtml = guideHtml + summaryHtml + actesList.map((r, idx) => renderMeetingCard(r, idx, actesList.length, true)).join('');
+      tabHtml = guideHtml + summaryHtml + `<div id="meetings-list">${actesList.map((r, idx) => renderMeetingCard(r, idx, actesList.length, true)).join('')}</div>`;
     }
   } else {
     const searchQ = String(window._docsSearch || '').trim().toLowerCase();
@@ -559,6 +623,8 @@ function renderMeetings_(res) {
       <button type="button" role="tab" aria-selected="${tab === 'DOCS'}" class="pill-btn ${tab === 'DOCS' ? 'active' : ''}" onclick="switchMeetingsTab('DOCS')">${escapeHtml(t('tabDocsDrive'))}</button>
     </div>
     <div role="tabpanel">${tabHtml}</div>`;
+
+  if (res.isBoard) initMeetingsDragDrop_();
 
   if (window._focusMeetingId) {
     const targetMeeting = document.querySelector(`details[data-meeting-id="${CSS.escape(window._focusMeetingId)}"]`);

@@ -303,127 +303,28 @@ function moveServiceField(btn, dir) {
 function initServicesDragDrop_() {
   const list = document.getElementById('services-list');
   if (!list) return;
-  let dragEl = null;
-  let dragRow = null;
-  let touchTarget = null;
-  let touchAfter = false;
 
-  const clearIndicators = () => {
-    list.querySelectorAll('.md-accordion').forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
-  };
-  const clearRowIndicators = () => {
-    list.querySelectorAll('tr[data-field-key]').forEach(el => el.classList.remove('drag-row-over-top', 'drag-row-over-bottom'));
-  };
-
-  list.querySelectorAll('.md-accordion').forEach(item => {
-    item.addEventListener('dragstart', e => {
-      if (e.target && e.target.closest && e.target.closest('tr[data-field-key]')) return;
-      dragEl = item;
-      item.classList.add('dragging');
-      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-    });
-    item.addEventListener('dragend', () => {
-      item.classList.remove('dragging');
-      clearIndicators();
-      dragEl = null;
-    });
-    item.addEventListener('dragover', e => {
-      if (!dragEl || dragEl === item) return;
-      e.preventDefault();
-      clearIndicators();
-      const rect = item.getBoundingClientRect();
-      const after = (e.clientY - rect.top) > rect.height / 2;
-      item.classList.add(after ? 'drag-over-bottom' : 'drag-over-top');
-    });
-    item.addEventListener('dragleave', () => {
-      item.classList.remove('drag-over-top', 'drag-over-bottom');
-    });
-    item.addEventListener('drop', e => {
-      if (!dragEl || dragEl === item) return;
-      e.preventDefault();
-      clearIndicators();
-      const rect = item.getBoundingClientRect();
-      const after = (e.clientY - rect.top) > rect.height / 2;
-      list.insertBefore(dragEl, after ? item.nextSibling : item);
-      persistServicesOrder_();
-    });
-
-    const handle = item.querySelector('.md-accordion-summary .md-drag-handle');
-    if (handle) {
-      handle.addEventListener('touchstart', () => {
-        dragEl = item;
-        touchTarget = null;
-        item.classList.add('dragging');
-      }, { passive: true });
-      handle.addEventListener('touchmove', e => {
-        if (!dragEl || !e.touches[0]) return;
-        e.preventDefault();
-        const t = e.touches[0];
-        const over = document.elementFromPoint(t.clientX, t.clientY);
-        const target = over && over.closest ? over.closest('#services-list .md-accordion') : null;
-        clearIndicators();
-        if (target && target !== dragEl) {
-          const rect = target.getBoundingClientRect();
-          const after = (t.clientY - rect.top) > rect.height / 2;
-          target.classList.add(after ? 'drag-over-bottom' : 'drag-over-top');
-          touchTarget = target;
-          touchAfter = after;
-        } else {
-          touchTarget = null;
-        }
-      }, { passive: false });
-      handle.addEventListener('touchend', () => {
-        if (!dragEl) return;
-        if (touchTarget && touchTarget !== dragEl) {
-          list.insertBefore(dragEl, touchAfter ? touchTarget.nextSibling : touchTarget);
-          persistServicesOrder_();
-        }
-        dragEl.classList.remove('dragging');
-        clearIndicators();
-        dragEl = null;
-        touchTarget = null;
-      });
-    }
+  initDragReorder_({
+    container: list,
+    itemSelector: '.md-accordion[data-srv-key]',
+    handleSelector: '.md-accordion-summary .md-drag-handle',
+    onReorder: () => persistServicesOrder_()
   });
 
   // Drag & drop de camps dins Neteja / Assegurança
-  list.querySelectorAll('tr[data-field-key]').forEach(row => {
-    row.addEventListener('dragstart', e => {
-      e.stopPropagation();
-      dragRow = row;
-      row.classList.add('dragging-row');
-      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-    });
-    row.addEventListener('dragend', e => {
-      e.stopPropagation();
-      row.classList.remove('dragging-row');
-      clearRowIndicators();
-      dragRow = null;
-    });
-    row.addEventListener('dragover', e => {
-      if (!dragRow || dragRow === row || dragRow.parentElement !== row.parentElement) return;
-      e.preventDefault();
-      e.stopPropagation();
-      clearRowIndicators();
-      const rect = row.getBoundingClientRect();
-      const after = (e.clientY - rect.top) > rect.height / 2;
-      row.classList.add(after ? 'drag-row-over-bottom' : 'drag-row-over-top');
-    });
-    row.addEventListener('dragleave', e => {
-      e.stopPropagation();
-      row.classList.remove('drag-row-over-top', 'drag-row-over-bottom');
-    });
-    row.addEventListener('drop', e => {
-      if (!dragRow || dragRow === row || dragRow.parentElement !== row.parentElement) return;
-      e.preventDefault();
-      e.stopPropagation();
-      clearRowIndicators();
-      const rect = row.getBoundingClientRect();
-      const after = (e.clientY - rect.top) > rect.height / 2;
-      const tbody = row.parentElement;
-      tbody.insertBefore(dragRow, after ? row.nextSibling : row);
-      updateServiceFieldArrows_(tbody);
-      persistServicesOrder_();
+  list.querySelectorAll('tbody').forEach(tbody => {
+    initDragReorder_({
+      container: tbody,
+      itemSelector: 'tr[data-field-key]',
+      handleSelector: '.md-field-drag-handle',
+      draggingClass: 'dragging-row',
+      overTopClass: 'drag-row-over-top',
+      overBottomClass: 'drag-row-over-bottom',
+      stopPropagation: true,
+      onReorder: (tb) => {
+        updateServiceFieldArrows_(tb);
+        persistServicesOrder_();
+      }
     });
   });
 }

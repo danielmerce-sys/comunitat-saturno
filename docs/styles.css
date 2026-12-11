@@ -821,6 +821,13 @@ textarea:disabled {
   gap: 8px;
   min-width: 0;
 }
+.point-card.dragging { opacity: 0.45; }
+.point-card.drag-over-top {
+  box-shadow: 0 -5px 0 0 var(--surface), 0 -9px 0 0 var(--primary);
+}
+.point-card.drag-over-bottom {
+  box-shadow: 0 5px 0 0 var(--surface), 0 9px 0 0 var(--primary);
+}
 .point-card-header {
   display: flex;
   justify-content: space-between;
