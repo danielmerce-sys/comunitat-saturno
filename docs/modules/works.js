@@ -64,74 +64,70 @@ function renderWorks_(res) {
   if (!window._wkYear || (window._wkYear !== 'ALL' && !years.includes(window._wkYear))) {
     window._wkYear = 'ALL';
   }
+
+  const ca = res.currentActa;
+  const actasMap = new Map();
+  if (ca && ca.idReunio) {
+    actasMap.set(ca.idReunio, { idReunio: ca.idReunio, data: ca.data || '', tipus: ca.tipus || '' });
+  }
+  allWorks.forEach(w => {
+    (w.linkedPoints || []).forEach(lp => {
+      if (lp.idReunio && !actasMap.has(lp.idReunio)) {
+        actasMap.set(lp.idReunio, { idReunio: lp.idReunio, data: lp.data || '', tipus: '' });
+      }
+    });
+  });
+  const actas = Array.from(actasMap.values())
+    .sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+  if (!window._wkActa || (window._wkActa !== 'ALL' && !actasMap.has(window._wkActa))) {
+    window._wkActa = 'ALL';
+  }
+
   if (!['ALL', 'NOT_DONE', 'DONE_UNPAID', 'PAID'].includes(window._wkFilter)) {
     window._wkFilter = 'ALL';
   }
 
-  const yearWorks = window._wkYear === 'ALL'
-    ? allWorks
-    : allWorks.filter(w => String(w.any || '').trim() === window._wkYear);
+  const scopedWorks = allWorks.filter(w => {
+    if (window._wkYear !== 'ALL' && String(w.any || '').trim() !== window._wkYear) return false;
+    if (window._wkActa !== 'ALL' && !(w.linkedPoints || []).some(lp => lp.idReunio === window._wkActa)) return false;
+    return true;
+  });
 
-  const notDoneWorks = yearWorks.filter(w => classifyWork_(w) === 'NOT_DONE');
-  const doneUnpaidWorks = yearWorks.filter(w => classifyWork_(w) === 'DONE_UNPAID');
-  const paidWorks = yearWorks.filter(w => classifyWork_(w) === 'PAID');
+  const notDoneWorks = scopedWorks.filter(w => classifyWork_(w) === 'NOT_DONE');
+  const doneUnpaidWorks = scopedWorks.filter(w => classifyWork_(w) === 'DONE_UNPAID');
+  const paidWorks = scopedWorks.filter(w => classifyWork_(w) === 'PAID');
 
   const sumNotDone = notDoneWorks.reduce((acc, w) => acc + (Number(w.pressupost) || Number(w.importFinal) || 0), 0);
   const sumDoneUnpaid = doneUnpaidWorks.reduce((acc, w) => acc + workPendingPayment_(w), 0);
   const sumPaid = paidWorks.reduce((acc, w) => acc + (Number(w.importFinal) || Number(w.linkedBankTotal) || Number(w.pressupost) || 0), 0);
 
   const filteredWorks = window._wkFilter === 'ALL'
-    ? yearWorks
-    : yearWorks.filter(w => classifyWork_(w) === window._wkFilter);
+    ? scopedWorks
+    : scopedWorks.filter(w => classifyWork_(w) === window._wkFilter);
 
   const docs = res.documents || [];
-  const worksById = {};
-  allWorks.forEach(w => { worksById[w.id] = w; });
-  const ca = res.currentActa;
   const caPoints = (ca && ca.punts) || [];
-  const caWorkPoints = caPoints.filter(pt => String(pt.idActuacioObra || '').trim() !== '');
   const caUnlinkedPoints = caPoints.filter(pt => String(pt.idActuacioObra || '').trim() === '');
-  const renderActaPointCard = (pt) => {
-    const linkedIds = String(pt.idActuacioObra || '').split(',').map(s => s.trim()).filter(Boolean);
-    const linkedWork = linkedIds.length > 0 ? worksById[linkedIds[0]] : null;
-    return `
-      <div class="point-card">
-        <div class="point-card-header">
-          <div class="point-card-title">${pt.ordre}. ${escapeHtml(pt.titol)}</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            ${decisionBadge_(pt.decisio)}
-            ${pt.decisio === 'Aprovat' ? execBadge_(pt.estatExecucio) : ''}
-          </div>
-        </div>
-        ${pt.detallAcord || pt.descripcio ? `<div class="point-card-desc">${escapeHtml(pt.detallAcord || pt.descripcio)}</div>` : ''}
-        <div class="point-card-actions">
-          ${linkedIds.length > 0
-            ? `<span class="badge badge-ok">${icon('works')} ${escapeHtml(linkedWork ? `${linkedWork.titol} (${tVal(linkedWork.estat)})` : linkedIds.join(', '))}</span>`
-            : `<button type="button" class="btn btn-sm btn-primary" data-action="work-create-from-point" data-id="${escapeHtml(pt.idPunt)}">${icon('plus')} ${escapeHtml(t('registerAsWorkBtn'))}</button>`}
-        </div>
-      </div>`;
-  };
-  const currentActaHtml = ca ? `
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-        <div>
-          <h3 style="margin:0;">${icon('meetings')} ${escapeHtml(t('currentActaWorksTitle'))} (${caWorkPoints.length})</h3>
-          <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(formatShortDate_(ca.data))} · ${escapeHtml(tVal(ca.tipus))}</div>
-        </div>
-        ${ca.docActaUrl ? `<a class="btn btn-sm" href="${escapeHtml(safeUrl_(ca.docActaUrl))}" target="_blank" rel="noopener">${icon('external-link')} ${escapeHtml(t('viewActaDoc'))}</a>` : ''}
+  const unlinkedActaHtml = (res.isBoard && ca && caUnlinkedPoints.length > 0) ? `
+    <details style="margin-top:14px;">
+      <summary style="cursor:pointer;font-size:13px;color:var(--muted);font-weight:500;">${escapeHtml(t('otherActaPointsUnlinked'))} (${caUnlinkedPoints.length})</summary>
+      <div class="point-list" style="margin-top:10px;">
+        ${caUnlinkedPoints.map(pt => `
+          <div class="point-card">
+            <div class="point-card-header">
+              <div class="point-card-title">${pt.ordre}. ${escapeHtml(pt.titol)}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                ${decisionBadge_(pt.decisio)}
+                ${pt.decisio === 'Aprovat' ? execBadge_(pt.estatExecucio) : ''}
+              </div>
+            </div>
+            ${pt.detallAcord || pt.descripcio ? `<div class="point-card-desc">${escapeHtml(pt.detallAcord || pt.descripcio)}</div>` : ''}
+            <div class="point-card-actions">
+              <button type="button" class="btn btn-sm btn-primary" data-action="work-create-from-point" data-id="${escapeHtml(pt.idPunt)}">${icon('plus')} ${escapeHtml(t('registerAsWorkBtn'))}</button>
+            </div>
+          </div>`).join('')}
       </div>
-      ${caWorkPoints.length === 0 ? `<div class="empty-state">${escapeHtml(t('noCurrentActaWorks'))}</div>` : `
-        <div class="point-list">
-          ${caWorkPoints.map(renderActaPointCard).join('')}
-        </div>`}
-      ${res.isBoard && caUnlinkedPoints.length > 0 ? `
-        <details style="margin-top:12px;">
-          <summary style="cursor:pointer;font-size:13px;color:var(--muted);font-weight:500;">${escapeHtml(t('otherActaPointsUnlinked'))} (${caUnlinkedPoints.length})</summary>
-          <div class="point-list" style="margin-top:10px;">
-            ${caUnlinkedPoints.map(renderActaPointCard).join('')}
-          </div>
-        </details>` : ''}
-    </div>` : '';
+    </details>` : '';
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navWorks'))}
@@ -153,7 +149,6 @@ function renderWorks_(res) {
         <div style="font-size:12px;color:var(--muted);margin-top:4px;">${workCountLabel_(paidWorks.length)}</div>
       </div>
     </div>
-    ${currentActaHtml}
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -163,9 +158,19 @@ function renderWorks_(res) {
               <option value="ALL" ${window._wkYear === 'ALL' ? 'selected' : ''}>${escapeHtml(t('allYears'))}</option>
               ${years.map(y => `<option value="${escapeHtml(y)}" ${window._wkYear === y ? 'selected' : ''}>${escapeHtml(y)}</option>`).join('')}
             </select>` : ''}
+          ${actas.length > 0 ? `
+            <select aria-label="${escapeHtml(t('actaFilterLabel'))}" onchange="window._wkActa=this.value; renderWorks_(window.STATE.cache.works);" style="width:auto;margin:0;min-height:34px;">
+              <option value="ALL" ${window._wkActa === 'ALL' ? 'selected' : ''}>${escapeHtml(t('allActas'))}</option>
+              ${actas.map(a => {
+                const isCur = ca && a.idReunio === ca.idReunio;
+                const datePart = a.data ? formatShortDate_(a.data) : a.idReunio;
+                const lbl = isCur ? `${datePart} (${t('currentActaTag')})` : datePart;
+                return `<option value="${escapeHtml(a.idReunio)}" ${window._wkActa === a.idReunio ? 'selected' : ''}>${escapeHtml(lbl)}</option>`;
+              }).join('')}
+            </select>` : ''}
         </div>
         <div class="filter-pills" style="margin:0;">
-          <button type="button" class="pill-btn ${window._wkFilter === 'ALL' ? 'active' : ''}" onclick="setWorksFilter_('ALL')">${escapeHtml(t('allStatuses'))} (${yearWorks.length})</button>
+          <button type="button" class="pill-btn ${window._wkFilter === 'ALL' ? 'active' : ''}" onclick="setWorksFilter_('ALL')">${escapeHtml(t('allStatuses'))} (${scopedWorks.length})</button>
           <button type="button" class="pill-btn ${window._wkFilter === 'NOT_DONE' ? 'active' : ''}" onclick="setWorksFilter_('NOT_DONE')">${escapeHtml(t('workFilterNotDone'))} (${notDoneWorks.length})</button>
           <button type="button" class="pill-btn ${window._wkFilter === 'DONE_UNPAID' ? 'active' : ''}" onclick="setWorksFilter_('DONE_UNPAID')">${escapeHtml(t('workFilterDoneUnpaid'))} (${doneUnpaidWorks.length})</button>
           <button type="button" class="pill-btn ${window._wkFilter === 'PAID' ? 'active' : ''}" onclick="setWorksFilter_('PAID')">${escapeHtml(t('workFilterPaid'))} (${paidWorks.length})</button>
@@ -201,6 +206,7 @@ function renderWorks_(res) {
         const isFocused = window._focusWorkId && window._focusWorkId === w.id;
         return `<tr data-work-id="${escapeHtml(w.id)}" class="${isFocused ? 'row-highlight' : ''}"><td data-label="${escapeHtml(t('colYear'))}">${escapeHtml(w.any)}</td><td data-label="${escapeHtml(t('colTitle'))}"><div><strong>${escapeHtml(w.titol)}</strong>${w.descripcio ? `<div style="font-size:12px;color:var(--muted);">${escapeHtml(w.descripcio)}</div>` : ''}${ptsHtml}</div></td><td data-label="${escapeHtml(t('colProvider'))}">${escapeHtml(w.proveidor)}</td><td data-label="${escapeHtml(t('colBudget'))}"><div><span style="color:var(--muted);font-size:12px;">${escapeHtml(t('workBudgetShortLabel'))}:</span> ${escapeHtml(formatEur(budgetNum))}${finalHtml}${bankHtml}</div></td><td data-label="${escapeHtml(t('colStatus'))}">${workBadgeHtml_(w)}</td><td data-label="" style="white-space:nowrap;">${(w.enllacDrive || w.enllac) ? `<a class="btn btn-sm btn-icon" href="${escapeHtml(safeUrl_(w.enllacDrive || w.enllac))}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('openDocBtn'))}">${icon('external-link')}</a> ` : ''}<button type="button" class="btn btn-sm" data-ent-type="Obra_Reforma" data-ent-id="${escapeHtml(w.id)}" data-ent-title="${escapeHtml(w.titol)}" onclick="modalEntityDocs(this.dataset.entType, this.dataset.entId, this.dataset.entTitle)">${icon('paperclip')} ${cnt}</button>${res.isBoard ? ` <button type="button" class="btn btn-sm btn-icon" data-wid="${escapeHtml(w.id || w.rowNumber)}" onclick="modalEditWork(this.dataset.wid)" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button> <button type="button" class="btn btn-sm btn-icon" data-wid="${escapeHtml(w.id || w.rowNumber)}" onclick="runDeleteWork(this.dataset.wid)" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`}
+      ${unlinkedActaHtml}
     </div>
     <div class="card"><h3 style="margin-top:0;">${t('worksDriveDocs')}</h3>${renderTree(res.driveTree)}</div>`;
 
