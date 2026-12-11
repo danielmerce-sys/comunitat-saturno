@@ -1289,6 +1289,17 @@ const SUPABASE_ACTIONS = {
     return { ok: true };
   },
 
+  async reorderMeetingPoints(_token, orderedIds) {
+    const sb = getSupabase();
+    const tasks = (orderedIds || []).map((idPunt, idx) =>
+      sb.from('punts_reunio').update({ ordre: idx + 1 }).eq('id_punt', idPunt)
+    );
+    const results = await Promise.all(tasks);
+    const failed = results.find(r => r.error);
+    if (failed) throw new Error(failed.error.message);
+    return { ok: true };
+  },
+
   async updatePointDecisionsBatch(_token, decisions) {
     const sb = getSupabase();
     const tasks = (decisions || []).map(d =>
@@ -1988,6 +1999,7 @@ const ACTION_DRIVE_SCOPES = {
   saveMeeting: ['reunions'],
   saveMeetingPoint: ['reunions'],
   deleteMeetingPoint: ['reunions'],
+  reorderMeetingPoints: ['reunions'],
   updatePointDecisionsBatch: ['reunions'],
   sendConvocatoria: ['reunions'],
   validateConvocatoria: ['reunions'],

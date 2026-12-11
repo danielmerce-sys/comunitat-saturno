@@ -122,6 +122,27 @@ function moveMeeting(idReunio, dir) {
   callApi('saveMeetingsOrder', window.STATE.token, order).catch(() => {});
 }
 
+function moveMeetingPoint(idReunio, idPunt, dir) {
+  const mt = window.STATE.cache.meetings;
+  if (!mt || !Array.isArray(mt.reunions)) return;
+  const r = mt.reunions.find(x => x.idReunio === idReunio);
+  if (!r || !Array.isArray(r.punts)) return;
+  const idx = r.punts.findIndex(p => p.idPunt === idPunt);
+  const target = idx + dir;
+  if (idx === -1 || target < 0 || target >= r.punts.length) return;
+  const arr = r.punts.slice();
+  const tmp = arr[idx];
+  arr[idx] = arr[target];
+  arr[target] = tmp;
+  arr.forEach((p, i) => { p.ordre = i + 1; });
+  r.punts = arr;
+  saveDataCache_();
+  window._focusMeetingId = idReunio;
+  renderMeetings_(mt);
+  const orderedIds = arr.map(p => p.idPunt);
+  callApi('reorderMeetingPoints', window.STATE.token, orderedIds).catch(err => onGasError(err));
+}
+
 function resetMeetingsOrder() {
   const mt = window.STATE.cache.meetings;
   if (!mt || !Array.isArray(mt.reunions)) return;
@@ -174,11 +195,17 @@ function renderMeetings_(res) {
     gPct = gTotal > 0 ? Math.round((gFets / gTotal) * 100) : 0;
   }
 
-  const renderPointCard_ = (r, pt, isApprovedActa) => `
+  const renderPointCard_ = (r, pt, isApprovedActa, ptIdx = 0, ptTotal = 0) => {
+    const canReorder = res.isBoard && (r.estat === 'Esborrany_Convocatoria' || r.estat === 'Convocada') && ptTotal > 1;
+    return `
     <div class="point-card">
       <div class="point-card-header">
         <div class="point-card-title">${pt.ordre}. ${escapeHtml(pt.titol)} ${pt.afegitEnReunio ? `<span class="badge badge-info">${escapeHtml(t('addedInMeetingBadge'))}</span>` : ''}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          ${canReorder ? `
+            <button type="button" class="btn btn-sm btn-icon" onclick="moveMeetingPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}', -1)" ${ptIdx === 0 ? 'disabled' : ''} aria-label="Moure punt amunt">${icon('chevron-up')}</button>
+            <button type="button" class="btn btn-sm btn-icon" onclick="moveMeetingPoint('${escapeHtml(r.idReunio)}', '${escapeHtml(pt.idPunt)}', 1)" ${ptIdx === ptTotal - 1 ? 'disabled' : ''} aria-label="Moure punt avall">${icon('chevron-down')}</button>
+          ` : ''}
           ${decisionBadge_(pt.decisio)}
           ${isApprovedActa && pt.decisio === 'Aprovat' && pt.requereixActuacio ? execBadge_(pt.estatExecucio) : ''}
         </div>
@@ -211,6 +238,7 @@ function renderMeetings_(res) {
         ${res.isBoard && !isApprovedActa && r.estat !== 'Convocatoria_Validada' ? `<button type="button" class="btn btn-sm btn-icon" onclick="runDeletePoint('${escapeHtml(pt.idPunt)}')" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>` : ''}
       </div>
     </div>`;
+  };
 
   const renderMeetingCard = (r, idx, listLen, applyPointFilter) => {
     const allPunts = r.punts || [];
@@ -251,7 +279,7 @@ function renderMeetings_(res) {
         groupBlock(t('deferredPointsSection'), 'badge-warn', deferredPts) +
         groupBlock(t('infoPointsSection'), '', otherPts);
     } else {
-      pointsHtml = `<div class="point-list">${punts.map(pt => renderPointCard_(r, pt, isApprovedActa)).join('')}</div>`;
+      pointsHtml = `<div class="point-list">${punts.map((pt, pIdx) => renderPointCard_(r, pt, isApprovedActa, pIdx, punts.length)).join('')}</div>`;
     }
 
     const isFocusedMeeting = window._focusMeetingId && window._focusMeetingId === r.idReunio;
