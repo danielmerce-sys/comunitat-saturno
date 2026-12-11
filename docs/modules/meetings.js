@@ -518,13 +518,7 @@ function renderMeetings_(res) {
     const yearFilter = window._docsYear || 'ALL';
     const matchesSearch = (text) => !searchQ || String(text || '').toLowerCase().includes(searchQ);
 
-    // 1. Reglament i Normativa (fix a dalt)
-    const reglamentList = (res.reglamentFiles || []).filter(f => matchesSearch(f.name));
-    const reglamentHtml = reglamentList.length === 0
-      ? '<div class="empty-state">—</div>'
-      : `<div class="doc-list" style="margin-bottom:0;">${reglamentList.map(f => `<a class="doc-link" href="${escapeHtml(safeUrl_(f.url))}" target="_blank" rel="noopener"><span>${icon('file')} ${escapeHtml(f.name)}</span>${icon('external-link')}</a>`).join('')}</div>`;
-
-    // 2. Reunions agrupades per Any (Convocatòria + Acta + Annexos junts)
+    // 1. Reunions agrupades per Any (Convocatòria + Acta + Annexos junts)
     const allEntityDocs = res.documents || [];
     const yearsSet = new Set();
     const meetingsByYear = {};
@@ -635,10 +629,6 @@ function renderMeetings_(res) {
           <option value="ALL" ${yearFilter === 'ALL' ? 'selected' : ''}>${escapeHtml(t('allYearsLabel'))}</option>
           ${allYearsSorted.map(y => `<option value="${escapeHtml(y)}" ${yearFilter === y ? 'selected' : ''}>${escapeHtml(y)}</option>`).join('')}
         </select>
-      </div>
-      <div class="card">
-        <h3 style="margin-top:0;">${icon('lock')} ${escapeHtml(t('rulesAndNormativeTitle'))}</h3>
-        ${reglamentHtml}
       </div>
       <div class="card">
         <h3 style="margin-top:0;">${icon('meetings')} ${escapeHtml(t('meetingsByYearTitle'))}</h3>

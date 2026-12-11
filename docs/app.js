@@ -681,7 +681,7 @@ function doLogout(reasonMsg) {
   }
 }
 
-const VALID_ROUTES = ['dashboard', 'myflat', 'treasury', 'meetings', 'works', 'services', 'admin'];
+const VALID_ROUTES = ['dashboard', 'myflat', 'treasury', 'meetings', 'works', 'services', 'rules', 'admin'];
 
 window.addEventListener('hashchange', function() {
   if (!window.STATE.token) return;
@@ -822,6 +822,7 @@ async function enterApp() {
       meetings: all.meetings,
       works: all.works,
       services: all.services,
+      rules: all.meetings ? { reglamentFiles: all.meetings.reglamentFiles || [] } : null,
       admin: all.admin
     };
     saveDataCache_();
@@ -922,7 +923,8 @@ function renderSidebar() {
     { id: 'treasury', icon: icon('treasury'), label: t('navTreasury') },
     { id: 'meetings', icon: icon('meetings'), label: t('navMeetings') },
     { id: 'works', icon: icon('works'), label: t('navWorks') },
-    { id: 'services', icon: icon('services'), label: t('navServices') }
+    { id: 'services', icon: icon('services'), label: t('navServices') },
+    { id: 'rules', icon: icon('scale'), label: t('navRules') }
   ];
   if (s && s.isBoard) items.push({ id: 'admin', icon: icon('admin'), label: t('navAdmin') });
   document.getElementById('sidebar-nav').innerHTML = items.map(it => {
@@ -965,6 +967,7 @@ function navigate(id, force, fromHash) {
   else if (id === 'meetings') loadMeetings();
   else if (id === 'works') loadWorks();
   else if (id === 'services') loadServices();
+  else if (id === 'rules') loadRules();
   else if (id === 'admin') loadAdmin();
 }
 
@@ -975,6 +978,7 @@ function renderSectionFromCache_(id, res) {
   else if (id === 'meetings') renderMeetings_(res);
   else if (id === 'works') renderWorks_(res);
   else if (id === 'services') renderServices_(res);
+  else if (id === 'rules') renderRules_(res);
   else if (id === 'admin') renderAdmin_(res);
 }
 
