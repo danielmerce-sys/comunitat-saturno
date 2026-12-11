@@ -20,4 +20,5 @@ jobs:
         run: |
           node --check docs/app.js
           node --check docs/i18n.js
+          node --check docs/supabase-api.js
           for f in docs/modules/*.js; do node --check "$f"; done

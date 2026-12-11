@@ -527,3 +527,134 @@ test('saveAdminOwner updates multiple owner fields in a single row write', () =>
   assert.equal(row[5], 'Secretari');
   assert.equal(row[8], 'No');
 });
+
+
+function loadSupabaseApiContext(mockClient) {
+  const ctx = {
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    RegExp,
+    Error,
+    Promise,
+    Uint8Array,
+    TextEncoder,
+    crypto: crypto.webcrypto,
+    window: {
+      supabase: {
+        createClient: () => mockClient
+      }
+    }
+  };
+  ctx.module = { exports: {} };
+  ctx.exports = ctx.module.exports;
+  vm.createContext(ctx);
+  const code = fs.readFileSync(path.join(__dirname, '..', 'docs', 'supabase-api.js'), 'utf8');
+  vm.runInContext(code, ctx, { filename: 'supabase-api.js' });
+  return ctx.module.exports;
+}
+
+test('supabase-api.js helpers handle quotas, numbers, derramas, and actiu booleans', () => {
+  const sbApi = loadSupabaseApiContext({});
+  assert.equal(sbApi.parseEuropeanNumber('1.234,56 EUR'), 1234.56);
+  assert.equal(sbApi.parseEuropeanNumber('-85,20'), -85.2);
+  assert.equal(sbApi.autoCategorizeMovement('ENERGIA XXI', -120), 'Subministraments · Llum');
+  assert.equal(sbApi.autoCategorizeMovement('DERRAMA FACHADA', 300), 'Derrama');
+  assert.equal(sbApi.computeDerramaPaymentStatus(300, 300, ''), 'Pagat');
+  assert.equal(sbApi.computeDerramaPaymentStatus(300, 100, ''), 'Parcial');
+  assert.equal(sbApi.computeDerramaPaymentStatus(300, 0, ''), 'Pendent');
+  assert.equal(sbApi.computeDerramaPaymentStatus(300, 0, 'Exempt'), 'Exempt');
+  assert.equal(sbApi.normalizeBooleanActiu_(false), false);
+  assert.equal(sbApi.normalizeBooleanActiu_('No'), false);
+  assert.equal(sbApi.normalizeBooleanActiu_('Sí'), true);
+  assert.equal(sbApi.normalizeBooleanActiu_(true), true);
+});
+
+test('supabase-api.js updateQuotaColumnBatch accepts value and val without deleting rows', async () => {
+  const upserted = [];
+  const deleted = [];
+  const mockClient = {
+    from(table) {
+      return {
+        upsert(rows) { upserted.push({ table, rows }); return Promise.resolve({ error: null }); },
+        delete() {
+          return {
+            eq() { return this; },
+            in(col, vals) { deleted.push({ table, col, vals }); return Promise.resolve({ error: null }); }
+          };
+        }
+      };
+    }
+  };
+  const sbApi = loadSupabaseApiContext(mockClient);
+  const res = await sbApi.SUPABASE_ACTIONS.updateQuotaColumnBatch('tok', '26', 4, [
+    { pis: '1-1', value: '180' },
+    { pis: '1-2', val: '180,50' },
+    { pis: '2-1', value: '' }
+  ]);
+  assert.equal(res.ok, true);
+  assert.equal(upserted.length, 1);
+  assert.equal(upserted[0].rows.length, 2);
+  assert.equal(upserted[0].rows[0].import_eur, 180);
+  assert.equal(upserted[0].rows[1].import_eur, 180.5);
+  assert.equal(deleted.length, 1);
+  assert.deepEqual(Array.from(deleted[0].vals), ['2-1']);
+});
+
+test('supabase-api.js updateMyProfile preserves correu and emails when omitted', async () => {
+  const updates = [];
+  const mockClient = {
+    auth: {
+      getUser: async () => ({ data: { user: { id: 'u-1', email: 'anna@test.com' } }, error: null })
+    },
+    from(table) {
+      return {
+        select() { return this; },
+        eq() { return Promise.resolve({ data: [{ pis: '1-1', nom: 'Anna', cognoms: 'Puig', correu: 'anna@test.com', emails: ['anna@test.com'], telefon: '600', rol: 'Veí', idioma: 'ca', actiu: true, auth_user_id: 'u-1', has_password: true }], error: null }); },
+        update(data) {
+          updates.push({ table, data });
+          return { eq: () => Promise.resolve({ error: null }) };
+        }
+      };
+    }
+  };
+  const sbApi = loadSupabaseApiContext(mockClient);
+  await sbApi.SUPABASE_ACTIONS.updateMyProfile('tok', { nom: 'Anna Maria', cognoms: 'Puig', telefon: '699' });
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].data.nom, 'Anna Maria');
+  assert.equal('correu' in updates[0].data, false);
+  assert.equal('emails' in updates[0].data, false);
+});
+
+test('supabase-api.js importCaixaBankCsvText returns inserted and duplicates counts', async () => {
+  const mockClient = {
+    from() {
+      return {
+        upsert(rows) {
+          return {
+            select: async () => ({ data: rows.slice(0, 1).map(r => ({ id_hash: r.id_hash })), error: null })
+          };
+        }
+      };
+    }
+  };
+  const sbApi = loadSupabaseApiContext(mockClient);
+  const csv = [
+    'Titular;IBAN;Periodo;Saldo',
+    'Comunitat;ES47;2026;1000',
+    'Concepto;Fecha;Importe;Saldo',
+    'ENERGIA XXI;05/03/2026;-120,50;879,50',
+    'QUOTA 1-1;01/03/2026;180,00;1000,00'
+  ].join('\n');
+  const res = await sbApi.SUPABASE_ACTIONS.importCaixaBankCsvText('tok', csv);
+  assert.equal(res.ok, true);
+  assert.equal(res.inserted, 1);
+  assert.equal(res.duplicates, 1);
+});

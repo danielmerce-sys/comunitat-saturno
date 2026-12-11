@@ -1,6 +1,6 @@
 /**
- * Adaptador Supabase per a Comunitat Saturno (Opció A: 100% GitHub + Supabase, Drive només per a consulta final).
- * Substitueix el backend d'Apps Script mantenint exactament la mateixa interfície callApi(action, ...args).
+ * Adaptador Supabase per a Comunitat Saturno (GitHub Pages + Supabase, Drive només per a consulta final).
+ * Manté la interfície callApi(action, ...args) per als mòduls de la interfície.
  */
 
 const SUPABASE_URL = 'https://iapyvnmtuozorceouiyf.supabase.co';
@@ -9,6 +9,13 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_JB6ZCzeeThGpr2MXBw82jw_9QxRVidZ
 let _sbClient = null;
 let _driveDocsCache = null;
 let _driveDocsPromise = null;
+let _profileCache = null;
+let _profilePromise = null;
+
+function clearProfileCache_() {
+  _profileCache = null;
+  _profilePromise = null;
+}
 
 async function fetchDriveDocs() {
   if (_driveDocsCache && (Date.now() - _driveDocsCache.ts) < 60000) {
@@ -53,6 +60,29 @@ async function fetchDriveDocs() {
 
   return _driveDocsPromise;
 }
+
+async function callSyncDriveEdge_(body) {
+  const sb = getSupabase();
+  const { data } = await sb.auth.getSession();
+  const accessToken = data && data.session && data.session.access_token;
+  if (!accessToken) throw new Error('Sessió caducada. Torna a iniciar sessió.');
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/sync-drive`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${accessToken}`
+    },
+    body: JSON.stringify(body)
+  });
+  const payload = await res.json().catch(() => null);
+  if (!res.ok || !payload || !payload.ok) {
+    throw new Error((payload && payload.error) || `Error en el servidor Drive/Gmail (${res.status})`);
+  }
+  return payload;
+}
+
 function getSupabase() {
   if (_sbClient) return _sbClient;
   if (!window.supabase || !window.supabase.createClient) {
@@ -74,41 +104,59 @@ function isBoardRole(rol) {
   return ['president', 'presidente', 'presidenta', 'secretari', 'secretario', 'secretaria', 'secretària'].includes(r);
 }
 
-async function getCurrentSessionProfile() {
-  const sb = getSupabase();
-  const { data: authData, error: authErr } = await sb.auth.getUser();
-  if (authErr || !authData || !authData.user) throw new Error('SESSION_EXPIRED');
-  const user = authData.user;
-  const email = String(user.email || '').trim().toLowerCase();
-
-  const { data: owners, error } = await sb
-    .from('propietaris')
-    .select('*')
-    .eq('actiu', true);
-  if (error) throw new Error(error.message);
-
-  let owner = (owners || []).find(o => o.auth_user_id === user.id)
-    || (owners || []).find(o => Array.isArray(o.emails) && o.emails.includes(email));
-
-  if (!owner) throw new Error('OWNER_NOT_FOUND');
-
-  // Vincular auth_user_id en el primer inici de sessió si encara és nul
-  if (!owner.auth_user_id) {
-    await sb.from('propietaris').update({ auth_user_id: user.id }).eq('pis', owner.pis);
+async function getCurrentSessionProfile(forceRefresh = false) {
+  if (!forceRefresh && _profileCache && (Date.now() - _profileCache.ts) < 30000) {
+    return _profileCache.data;
   }
+  if (!forceRefresh && _profilePromise) return _profilePromise;
 
-  return {
-    user,
-    email,
-    pis: owner.pis,
-    nom: owner.nom || '',
-    cognoms: owner.cognoms || '',
-    telefon: owner.telefon || '',
-    rol: owner.rol || 'Veí',
-    idioma: owner.idioma || 'ca',
-    hasPassword: Boolean(owner.has_password),
-    isBoard: isBoardRole(owner.rol)
-  };
+  _profilePromise = (async () => {
+    const sb = getSupabase();
+    const { data: authData, error: authErr } = await sb.auth.getUser();
+    if (authErr || !authData || !authData.user) throw new Error('SESSION_EXPIRED');
+    const user = authData.user;
+    const email = String(user.email || '').trim().toLowerCase();
+
+    const { data: owners, error } = await sb
+      .from('propietaris')
+      .select('pis,nom,cognoms,correu,emails,telefon,rol,idioma,actiu,auth_user_id,has_password')
+      .eq('actiu', true);
+    if (error) throw new Error(error.message);
+
+    const owner = (owners || []).find(o => o.auth_user_id === user.id)
+      || (owners || []).find(o => Array.isArray(o.emails) && o.emails.some(e => String(e).trim().toLowerCase() === email));
+
+    if (!owner) throw new Error('OWNER_NOT_FOUND');
+
+    if (!owner.auth_user_id) {
+      const { error: linkErr } = await sb
+        .from('propietaris')
+        .update({ auth_user_id: user.id })
+        .eq('pis', owner.pis);
+      if (linkErr) console.warn('[AuthLink]', linkErr.message);
+    }
+
+    const prof = {
+      user,
+      email,
+      pis: owner.pis,
+      nom: owner.nom || '',
+      cognoms: owner.cognoms || '',
+      telefon: owner.telefon || '',
+      rol: owner.rol || 'Veí',
+      idioma: owner.idioma || 'ca',
+      hasPassword: Boolean(owner.has_password),
+      isBoard: isBoardRole(owner.rol)
+    };
+    _profileCache = { ts: Date.now(), data: prof };
+    return prof;
+  })();
+
+  try {
+    return await _profilePromise;
+  } finally {
+    _profilePromise = null;
+  }
 }
 
 function computeQuartersStatus(monthsOrVals) {
@@ -134,14 +182,17 @@ function computeQuartersStatus(monthsOrVals) {
 function openPrintableDocument_(title, htmlBody) {
   const win = window.open('', '_blank', 'width=850,height=950');
   if (!win) {
-    showToast('Permet les finestres emergents per generar el PDF.', 'error');
+    if (typeof showToast === 'function') {
+      showToast('Permet les finestres emergents per generar el PDF.', 'error');
+    }
     return false;
   }
+  const safeTitle = typeof escapeHtml === 'function' ? escapeHtml(title) : String(title || '');
   win.document.write(`<!DOCTYPE html>
 <html lang="ca">
 <head>
   <meta charset="utf-8">
-  <title>${escapeHtml(title)}</title>
+  <title>${safeTitle}</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; color: #1f1f1f; max-width: 740px; margin: 40px auto; padding: 0 24px; line-height: 1.55; }
     h1 { font-size: 20px; margin: 16px 0 8px; color: #0b57d0; }
@@ -182,7 +233,7 @@ function autoCategorizeMovement(concepto, importe) {
 
 function parseEuropeanNumber(raw) {
   if (raw === null || raw === undefined) return 0;
-  let s = String(raw).replace(/EUR/gi, '').replace(/\s+/g, '').trim();
+  let s = String(raw).replace(/EUR/gi, '').replace(/"/g, '').replace(/\s+/g, '').trim();
   if (!s) return 0;
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
   const n = parseFloat(s);
@@ -205,6 +256,60 @@ function computeDerramaPaymentStatus(assignat, pagat, explicit) {
   return 'Pendent';
 }
 
+function computeMeetingStats_(punts) {
+  const approvedExec = (punts || []).filter(p => p.decisio === 'Aprovat' && p.requereixActuacio);
+  const fets = approvedExec.filter(p => p.estatExecucio === 'Fet').length;
+  const enCurs = approvedExec.filter(p => p.estatExecucio === 'En curs').length;
+  const total = approvedExec.length;
+  return {
+    total,
+    fets,
+    enCurs,
+    noFets: total - fets - enCurs,
+    percentatge: total > 0 ? Math.round((fets / total) * 100) : 0
+  };
+}
+
+function mapMeetingPoint_(p, docsList) {
+  const ptDocs = docsList ? docsList.filter(d => d.tipus_entitat === 'Punt_Reunio' && d.id_entitat === p.id_punt) : [];
+  return {
+    idPunt: p.id_punt,
+    idReunio: p.id_reunio,
+    ordre: p.ordre,
+    titol: p.titol,
+    descripcio: p.descripcio,
+    origenTemaId: p.origen_tema_id,
+    decisio: p.decisio_junta,
+    detallAcord: p.detall_acord,
+    requereixActuacio: p.requereix_actuacio,
+    estatExecucio: p.estat_execucio,
+    responsable: p.responsable,
+    dataLimit: p.data_limit || '',
+    dataCompliment: p.data_compliment || '',
+    idActuacioObra: p.id_actuacio_obra,
+    notesSeguiment: p.notes_seguiment,
+    afegitEnReunio: Boolean(p.afegit_en_reunio),
+    votsFavor: p.vots_favor,
+    votsContra: p.vots_contra,
+    abstencions: p.abstencions,
+    docs: ptDocs.map(d => ({
+      idRelacio: d.id_relacio,
+      tipusEntitat: d.tipus_entitat,
+      idEntitat: d.id_entitat,
+      tipusDoc: d.tipus_doc,
+      nomDoc: d.nom_doc,
+      url: d.url
+    }))
+  };
+}
+
+function normalizeBooleanActiu_(val) {
+  if (typeof val === 'boolean') return val;
+  const s = String(val ?? '').trim().toLowerCase();
+  if (s === 'no' || s === 'false' || s === '0') return false;
+  return true;
+}
+
 const SUPABASE_ACTIONS = {
   async requestPinCode(email) {
     const sb = getSupabase();
@@ -219,6 +324,7 @@ const SUPABASE_ACTIONS = {
   },
 
   async loginWithPin(email, pin, viaOtp) {
+    clearProfileCache_();
     const sb = getSupabase();
     const clean = String(email || '').trim().toLowerCase();
     const code = String(pin || '').trim();
@@ -245,7 +351,7 @@ const SUPABASE_ACTIONS = {
       }
     }
 
-    const prof = await getCurrentSessionProfile();
+    const prof = await getCurrentSessionProfile(true);
     return { ok: true, token: data.session.access_token, session: prof, loggedInViaOtp: usedOtp };
   },
 
@@ -258,10 +364,13 @@ const SUPABASE_ACTIONS = {
     if (authErr) throw new Error(authErr.message);
     const { error: dbErr } = await sb.from('propietaris').update({ has_password: true }).eq('pis', prof.pis);
     if (dbErr) throw new Error(dbErr.message);
+    clearProfileCache_();
     return { ok: true };
   },
 
   async logoutSession() {
+    clearProfileCache_();
+    _driveDocsCache = null;
     await getSupabase().auth.signOut();
     return { ok: true };
   },
@@ -271,10 +380,12 @@ const SUPABASE_ACTIONS = {
     const clean = lang === 'es' ? 'es' : 'ca';
     const { error } = await getSupabase().from('propietaris').update({ idioma: clean }).eq('pis', prof.pis);
     if (error) throw new Error(error.message);
+    clearProfileCache_();
     return { ok: true };
   },
 
   async bootstrapAll(token) {
+    const prof = await getCurrentSessionProfile(true);
     const [dashboard, myflat, treasury, meetings, works, services, admin] = await Promise.all([
       SUPABASE_ACTIONS.getDashboardData(token),
       SUPABASE_ACTIONS.getMyProfile(token),
@@ -282,7 +393,7 @@ const SUPABASE_ACTIONS = {
       SUPABASE_ACTIONS.getMeetingsData(token),
       SUPABASE_ACTIONS.getWorksData(token),
       SUPABASE_ACTIONS.getServicesData(token),
-      SUPABASE_ACTIONS.getAdminData(token).catch(() => null)
+      prof.isBoard ? SUPABASE_ACTIONS.getAdminData(token).catch(() => null) : Promise.resolve(null)
     ]);
     return { ok: true, dashboard, myflat, treasury, meetings, works, services, admin };
   },
@@ -325,6 +436,26 @@ const SUPABASE_ACTIONS = {
     const folderUrl = id => id ? `https://drive.google.com/drive/folders/${id}` : '#';
     const openTopics = (temas || []).filter(t => t.estat === 'Obert');
     const latestReu = (reuns || [])[0] || null;
+    const latestActaRow = (reuns || []).find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada') || latestReu;
+
+    let latestActa = null;
+    if (latestActaRow) {
+      const { data: actaPunts } = await sb
+        .from('punts_reunio')
+        .select('*')
+        .eq('id_reunio', latestActaRow.id_reunio)
+        .order('ordre', { ascending: true });
+      const mappedPunts = (actaPunts || []).map(p => mapMeetingPoint_(p));
+      const approvedExec = mappedPunts.filter(p => p.decisio === 'Aprovat' && p.requereixActuacio);
+      const pendingItems = approvedExec.filter(p => p.estatExecucio !== 'Fet');
+      const doneItems = approvedExec.filter(p => p.estatExecucio === 'Fet');
+      latestActa = {
+        ...latestActaRow,
+        stats: computeMeetingStats_(mappedPunts),
+        pendingItems,
+        doneItems
+      };
+    }
 
     const pendingReview = (movs || []).filter(m => String(m.estat_conciliacio || '').toLowerCase().includes('pendent')).length;
 
@@ -346,13 +477,13 @@ const SUPABASE_ACTIONS = {
       pendingTopicsCount: openTopics.length,
       topics: (temas || []).map(t => ({ id: t.id, dataAlta: t.data_alta, titol: t.titol, detall: t.detall, proposatPer: t.proposat_per, estat: t.estat, prioritat: t.prioritat })),
       nextMeeting: latestReu,
-      latestActa: (reuns || []).find(r => r.estat === 'Acta_Aprovada') || latestReu,
-      latestActaDoc: latestReu && latestReu.doc_acta_url ? { name: `${latestReu.data}-Acta`, url: latestReu.doc_acta_url } : null,
+      latestActa,
+      latestActaDoc: latestActaRow && latestActaRow.doc_acta_url ? { name: `${latestActaRow.data}-Acta`, url: latestActaRow.doc_acta_url } : null,
       latestConvDoc: latestReu && latestReu.doc_convocatoria_url ? { name: `${latestReu.data}-Convocatòria`, url: latestReu.doc_convocatoria_url } : null,
       comunicats: (driveDocs.comunicats || []).slice(0, 5),
       reglament: (driveDocs.reglamentFiles || [])[0] || null,
       myQuarters: qStatus,
-      myPendingDerrames: (derPags || []).filter(d => d.estat !== 'Pagat').length,
+      myPendingDerrames: (derPags || []).filter(d => d.estat !== 'Pagat' && d.estat !== 'Exempt').length,
       servicesSummary: servs || [],
       driveFolders: {
         root: folderUrl(folders.ROOT),
@@ -372,13 +503,15 @@ const SUPABASE_ACTIONS = {
   async getMyProfile() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: owner }, { data: resList }, { data: quotes }, { data: derPags }, { data: derrames }] = await Promise.all([
+    const [{ data: owner, error: oErr }, { data: resList }, { data: quotes }, { data: derPags }, { data: derrames }] = await Promise.all([
       sb.from('propietaris').select('*').eq('pis', prof.pis).single(),
       sb.from('residents').select('*').eq('pis', prof.pis).order('id'),
       sb.from('quotes_anuals').select('*').eq('pis', prof.pis).eq('any_suffix', String(new Date().getFullYear()).slice(-2)),
       sb.from('derrames_pagaments').select('*').eq('pis', prof.pis),
       sb.from('derrames').select('*')
     ]);
+    if (oErr) throw new Error(oErr.message);
+
     const months = Array(12).fill('');
     (quotes || []).forEach(q => { months[q.mes - 1] = q.valor_text || (q.import_eur != null ? String(q.import_eur) : ''); });
     const dMap = {};
@@ -398,44 +531,55 @@ const SUPABASE_ACTIONS = {
   async updateMyProfile(_token, payload) {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const cleanEmail = String(payload.correu || '').trim().toLowerCase();
-    const emails = cleanEmail ? cleanEmail.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean) : [];
-    const { error } = await sb.from('propietaris').update({
-      nom: payload.nom ?? prof.nom,
-      cognoms: payload.cognoms ?? prof.cognoms,
-      correu: cleanEmail,
-      emails,
-      telefon: payload.telefon ?? prof.telefon
-    }).eq('pis', prof.pis);
+    const updateData = {
+      nom: payload.nom !== undefined ? String(payload.nom).trim() : prof.nom,
+      cognoms: payload.cognoms !== undefined ? String(payload.cognoms).trim() : prof.cognoms,
+      telefon: payload.telefon !== undefined ? String(payload.telefon).trim() : prof.telefon
+    };
+    if (payload.correu !== undefined) {
+      const cleanEmail = String(payload.correu || '').trim().toLowerCase();
+      updateData.correu = cleanEmail;
+      updateData.emails = cleanEmail ? cleanEmail.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean) : [];
+    }
+    const { error } = await sb.from('propietaris').update(updateData).eq('pis', prof.pis);
     if (error) throw new Error(error.message);
+    clearProfileCache_();
     return { ok: true };
   },
 
   async saveMyResident(_token, payload) {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const id = payload.id || payload.rowNumber;
-    if (payload.delete && id) {
+    const nom = String(payload.nom || '').trim();
+    const cognoms = String(payload.cognoms || '').trim();
+    const correu = String(payload.correu || '').trim().toLowerCase();
+    const telefon = String(payload.telefon || '').trim();
+    const isEmpty = !nom && !cognoms && !correu && !telefon;
+
+    let id = payload.id || payload.rowNumber;
+    if (!id) {
+      const { data: existing } = await sb
+        .from('residents')
+        .select('id')
+        .eq('pis', prof.pis)
+        .order('id')
+        .limit(1)
+        .maybeSingle();
+      if (existing) id = existing.id;
+    }
+
+    if ((payload.delete || isEmpty) && id) {
       const { error } = await sb.from('residents').delete().eq('id', id).eq('pis', prof.pis);
       if (error) throw new Error(error.message);
       return { ok: true };
     }
+    if (isEmpty) return { ok: true };
+
     if (id) {
-      const { error } = await sb.from('residents').update({
-        nom: payload.nom || '',
-        cognoms: payload.cognoms || '',
-        correu: String(payload.correu || '').trim().toLowerCase(),
-        telefon: payload.telefon || ''
-      }).eq('id', id).eq('pis', prof.pis);
+      const { error } = await sb.from('residents').update({ nom, cognoms, correu, telefon }).eq('id', id).eq('pis', prof.pis);
       if (error) throw new Error(error.message);
     } else {
-      const { error } = await sb.from('residents').insert({
-        pis: prof.pis,
-        nom: payload.nom || '',
-        cognoms: payload.cognoms || '',
-        correu: String(payload.correu || '').trim().toLowerCase(),
-        telefon: payload.telefon || ''
-      });
+      const { error } = await sb.from('residents').insert({ pis: prof.pis, nom, cognoms, correu, telefon });
       if (error) throw new Error(error.message);
     }
     return { ok: true };
@@ -445,7 +589,7 @@ const SUPABASE_ACTIONS = {
     const data = await SUPABASE_ACTIONS.getMyProfile();
     const today = new Date().toLocaleDateString('ca-ES');
     const fullName = `${data.owner.nom} ${data.owner.cognoms}`.trim();
-    const alCorrent = data.quarters.unpaidToDate === 0 && data.derrames.every(d => d.estat === 'Pagat');
+    const alCorrent = data.quarters.unpaidToDate === 0 && data.derrames.every(d => d.estat === 'Pagat' || d.estat === 'Exempt');
     openPrintableDocument_(`Certificat_${data.owner.pis}`, `
       <h2>Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac · CIF H59118687</h2>
       <h1>CERTIFICAT D'ESTAT DE PAGAMENTS</h1>
@@ -499,7 +643,7 @@ const SUPABASE_ACTIONS = {
         pis: o.pis,
         nom: `${o.nom} ${o.cognoms}`.trim(),
         months,
-        total,
+        total: Math.round(total * 100) / 100,
         quarters: qStats.quarters,
         paidCount: qStats.paidCount,
         unpaidToDate: qStats.unpaidToDate
@@ -624,9 +768,11 @@ const SUPABASE_ACTIONS = {
   async updateQuotaCell(_token, yr, _rowNumber, colIndex, val, pis) {
     const sb = getSupabase();
     const mes = Number(colIndex) - 3;
+    if (mes < 1 || mes > 12) throw new Error('INVALID_MONTH');
     const raw = String(val ?? '').trim();
     if (!raw) {
-      await sb.from('quotes_anuals').delete().eq('any_suffix', yr).eq('pis', pis).eq('mes', mes);
+      const { error } = await sb.from('quotes_anuals').delete().eq('any_suffix', String(yr)).eq('pis', pis).eq('mes', mes);
+      if (error) throw new Error(error.message);
       return { ok: true };
     }
     const num = parseFloat(raw.replace(',', '.'));
@@ -642,14 +788,51 @@ const SUPABASE_ACTIONS = {
   },
 
   async updateQuotaColumnBatch(_token, yr, colIndex, entries) {
+    const sb = getSupabase();
+    const mes = Number(colIndex) - 3;
+    if (mes < 1 || mes > 12) throw new Error('INVALID_MONTH');
+    const yearStr = String(yr);
+    const toUpsert = [];
+    const toDeletePis = [];
+
     for (const e of (entries || [])) {
-      await SUPABASE_ACTIONS.updateQuotaCell(_token, yr, e.rowNumber, colIndex, e.val, e.pis);
+      const valSource = e.value !== undefined ? e.value : e.val;
+      const raw = String(valSource ?? '').trim();
+      if (!e.pis) continue;
+      if (!raw) {
+        toDeletePis.push(e.pis);
+      } else {
+        const num = parseFloat(raw.replace(',', '.'));
+        toUpsert.push({
+          any_suffix: yearStr,
+          pis: e.pis,
+          mes,
+          import_eur: isNaN(num) ? null : num,
+          valor_text: raw
+        });
+      }
     }
-    return { ok: true };
+
+    if (toDeletePis.length > 0) {
+      const { error } = await sb
+        .from('quotes_anuals')
+        .delete()
+        .eq('any_suffix', yearStr)
+        .eq('mes', mes)
+        .in('pis', toDeletePis);
+      if (error) throw new Error(error.message);
+    }
+    if (toUpsert.length > 0) {
+      const { error } = await sb
+        .from('quotes_anuals')
+        .upsert(toUpsert, { onConflict: 'any_suffix,pis,mes' });
+      if (error) throw new Error(error.message);
+    }
+    return { ok: true, updated: toUpsert.length + toDeletePis.length };
   },
 
   async createQuotaYearSheet() {
-    return { ok: true }; // En Supabase les anualitats són dinàmiques sense crear pestanyes
+    return { ok: true };
   },
 
   async importCaixaBankCsvText(_token, csvText) {
@@ -665,34 +848,41 @@ const SUPABASE_ACTIONS = {
         break;
       }
     }
-    const rows = [];
+    const rowMap = new Map();
     for (let i = startIdx; i < lines.length; i++) {
       const cols = lines[i].split(';');
       if (cols.length < 4) continue;
-      const concepte = (cols[0] || '').trim();
-      const fechaRaw = (cols[1] || '').trim();
+      const stripQuotes = (s) => String(s || '').trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"').trim();
+      const concepte = stripQuotes(cols[0]);
+      const fechaRaw = stripQuotes(cols[1]);
       const dmy = fechaRaw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
       const dataIso = dmy ? `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}` : fechaRaw;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dataIso)) continue;
       const imp = parseEuropeanNumber(cols[2]);
       const sal = parseEuropeanNumber(cols[3]);
-      if (!concepte || !dataIso) continue;
+      if (!concepte) continue;
       const idHash = await sha256Hex(`${dataIso}|${concepte}|${imp}|${sal}`);
-      rows.push({
-        id_hash: idHash,
-        data: dataIso,
-        concepte,
-        import: imp,
-        saldo: sal,
-        tipus: imp >= 0 ? 'Ingrés' : 'Despesa',
-        categoria: autoCategorizeMovement(concepte, imp),
-        estat_conciliacio: 'Pendent de revisar',
-        referencia_pis_factura: ''
-      });
+      if (!rowMap.has(idHash)) {
+        rowMap.set(idHash, {
+          id_hash: idHash,
+          data: dataIso,
+          concepte,
+          import: imp,
+          saldo: sal,
+          tipus: imp >= 0 ? 'Ingrés' : 'Despesa',
+          categoria: autoCategorizeMovement(concepte, imp),
+          estat_conciliacio: 'Pendent de revisar',
+          referencia_pis_factura: ''
+        });
+      }
     }
-    if (rows.length === 0) return { ok: true, inserted: 0 };
+    const rows = Array.from(rowMap.values());
+    if (rows.length === 0) return { ok: true, inserted: 0, duplicates: 0 };
     const { data, error } = await sb.from('moviments_banc').upsert(rows, { onConflict: 'id_hash', ignoreDuplicates: true }).select('id_hash');
     if (error) throw new Error(error.message);
-    return { ok: true, inserted: (data || []).length };
+    const inserted = (data || []).length;
+    const duplicates = Math.max(0, rows.length - inserted);
+    return { ok: true, inserted, duplicates };
   },
 
   async processPendingBankFolder() {
@@ -812,8 +1002,40 @@ const SUPABASE_ACTIONS = {
   },
 
   async updateDerramaPaymentsBatch(_token, idDerrama, entries) {
+    const sb = getSupabase();
+    const { data: existing, error: fetchErr } = await sb
+      .from('derrames_pagaments')
+      .select('*')
+      .eq('id_derrama', idDerrama);
+    if (fetchErr) throw new Error(fetchErr.message);
+
+    const byPis = new Map((existing || []).map(r => [r.pis, r]));
+    const today = new Date().toISOString().slice(0, 10);
+    const updates = [];
+
     for (const e of (entries || [])) {
-      await SUPABASE_ACTIONS.updateDerramaPayment(_token, { ...e, idDerrama });
+      const cur = byPis.get(e.pis);
+      if (!cur) continue;
+      const assignat = e.importAssignat !== undefined ? (Number(e.importAssignat) || 0) : (Number(cur.import_assignat) || 0);
+      const pagat = e.importPagat !== undefined ? (Number(e.importPagat) || 0) : (Number(cur.import_pagat) || 0);
+      const estat = computeDerramaPaymentStatus(assignat, pagat, cur.estat === 'Exempt' && e.importPagat === undefined ? 'Exempt' : '');
+      const dataPag = pagat > 0 ? (cur.data_pagament || today) : null;
+      updates.push({
+        id_derrama: idDerrama,
+        pis: e.pis,
+        nom: cur.nom,
+        import_assignat: assignat,
+        import_pagat: pagat,
+        data_pagament: dataPag,
+        estat,
+        id_moviment_banc: cur.id_moviment_banc,
+        notes: cur.notes || ''
+      });
+    }
+
+    if (updates.length > 0) {
+      const { error } = await sb.from('derrames_pagaments').upsert(updates, { onConflict: 'id_derrama,pis' });
+      if (error) throw new Error(error.message);
     }
     return { ok: true };
   },
@@ -821,38 +1043,30 @@ const SUPABASE_ACTIONS = {
   async getMeetingsData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: reuns }, { data: punts }, { data: temas }, { data: docs }, driveDocs] = await Promise.all([
+    const [{ data: reuns }, { data: punts }, { data: temas }, { data: docs }, { data: works }, { data: recentMovs }, { data: owners }, driveDocs] = await Promise.all([
       sb.from('reunions').select('*').order('ordre', { ascending: true }).order('data', { ascending: false }),
       sb.from('punts_reunio').select('*').order('ordre', { ascending: true }),
       sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }),
       sb.from('actuacions_documents').select('*').order('data_alta', { ascending: false }),
+      sb.from('reformes_incidencies').select('id,any_num,titol').order('data_actualitzacio', { ascending: false }),
+      sb.from('moviments_banc').select('id_hash,data,concepte,import').order('data', { ascending: false }).limit(40),
+      sb.from('propietaris').select('pis,nom,cognoms,actiu').eq('actiu', true).order('pis'),
       fetchDriveDocs()
     ]);
 
+    const docsList = docs || [];
     const puntsByReu = {};
+    const topicMeetingMap = {};
     (punts || []).forEach(p => {
       if (!puntsByReu[p.id_reunio]) puntsByReu[p.id_reunio] = [];
-      puntsByReu[p.id_reunio].push({
-        idPunt: p.id_punt,
-        idReunio: p.id_reunio,
-        ordre: p.ordre,
-        titol: p.titol,
-        descripcio: p.descripcio,
-        origenTemaId: p.origen_tema_id,
-        decisio: p.decisio_junta,
-        detallAcord: p.detall_acord,
-        requereixActuacio: p.requereix_actuacio,
-        estatExecucio: p.estat_execucio,
-        responsable: p.responsable,
-        dataLimit: p.data_limit || '',
-        dataCompliment: p.data_compliment || '',
-        idActuacioObra: p.id_actuacio_obra,
-        notesSeguiment: p.notes_seguiment
-      });
+      puntsByReu[p.id_reunio].push(mapMeetingPoint_(p, docsList));
+      if (p.origen_tema_id) {
+        topicMeetingMap[p.origen_tema_id] = { idReunio: p.id_reunio, decisio: p.decisio_junta };
+      }
     });
 
-    const totalAct = (punts || []).filter(p => p.requereix_actuacio).length;
-    const doneAct = (punts || []).filter(p => p.requereix_actuacio && p.estat_execucio === 'Fet').length;
+    const totalAct = (punts || []).filter(p => p.decisio_junta === 'Aprovat' && p.requereix_actuacio).length;
+    const doneAct = (punts || []).filter(p => p.decisio_junta === 'Aprovat' && p.requereix_actuacio && p.estat_execucio === 'Fet').length;
 
     const sortDescByName = (a, b) => String(b.name || '').localeCompare(String(a.name || ''));
     const convFiles = driveDocs.convFiles || [];
@@ -882,30 +1096,60 @@ const SUPABASE_ACTIONS = {
     return {
       ok: true,
       isBoard: prof.isBoard,
-      reunions: (reuns || []).map(r => ({
-        idReunio: r.id_reunio,
-        tipus: r.tipus,
-        data: r.data,
-        hora: r.hora,
-        lloc: r.lloc,
-        estat: r.estat,
-        assistents: r.assistents,
-        docConvocatoriaId: r.doc_convocatoria_id,
-        docConvocatoriaUrl: r.doc_convocatoria_url,
-        docActaId: r.doc_acta_id,
-        docActaUrl: r.doc_acta_url,
-        observacions: r.observacions,
-        punts: puntsByReu[r.id_reunio] || []
+      hasCustomOrder: (reuns || []).some(r => Number(r.ordre) > 0),
+      reunions: (reuns || []).map((r, idx) => {
+        const rPunts = puntsByReu[r.id_reunio] || [];
+        return {
+          rowNumber: idx + 1,
+          idReunio: r.id_reunio,
+          tipus: r.tipus,
+          data: r.data,
+          hora: r.hora,
+          lloc: r.lloc,
+          estat: r.estat,
+          assistents: r.assistents,
+          docConvocatoriaId: r.doc_convocatoria_id,
+          docConvocatoriaUrl: r.doc_convocatoria_url,
+          docConvUrl: r.doc_convocatoria_url,
+          docActaId: r.doc_acta_id,
+          docActaUrl: r.doc_acta_url,
+          observacions: r.observacions,
+          convocatoriaVersio: Number(r.convocatoria_versio || 0),
+          convocatoriaMotiuCanvi: r.convocatoria_motiu_canvi || '',
+          dataEnviamentConvocatoria: r.data_enviament_convocatoria || '',
+          dataValidacioConvocatoria: r.data_validacio_convocatoria || '',
+          assistentsDetall: Array.isArray(r.assistents_detall) ? r.assistents_detall : [],
+          punts: rPunts,
+          stats: computeMeetingStats_(rPunts)
+        };
+      }),
+      owners: (owners || []).map(o => ({
+        pis: o.pis,
+        nom: [o.nom, o.cognoms].filter(Boolean).join(' ').trim()
       })),
-      topics: (temas || []).map(t => ({
-        id: t.id,
-        dataAlta: t.data_alta,
-        titol: t.titol,
-        detall: t.detall,
-        proposatPer: t.proposat_per,
-        estat: t.estat,
-        prioritat: t.prioritat
-      })),
+      works: (works || []).map(w => ({ id: w.id, any: w.any_num, titol: w.titol })),
+      recentMovements: (recentMovs || []).map(m => ({ idHash: m.id_hash, data: m.data, concepte: m.concepte, import: Number(m.import) })),
+      topics: (temas || []).map(t => {
+        const tDocs = docsList.filter(d => d.tipus_entitat === 'Tema_Pendent' && d.id_entitat === t.id);
+        const linkedMt = topicMeetingMap[t.id] || null;
+        return {
+          id: t.id,
+          dataAlta: t.data_alta,
+          titol: t.titol,
+          detall: t.detall,
+          proposatPer: t.proposat_per,
+          estat: t.estat,
+          prioritat: t.prioritat,
+          idReunio: linkedMt ? linkedMt.idReunio : '',
+          decisioReunio: linkedMt ? linkedMt.decisio : '',
+          docs: tDocs.map(d => ({
+            idRelacio: d.id_relacio,
+            tipusDoc: d.tipus_doc,
+            nomDoc: d.nom_doc,
+            url: d.url
+          }))
+        };
+      }),
       globalCompliance: {
         total: totalAct,
         done: doneAct,
@@ -915,8 +1159,9 @@ const SUPABASE_ACTIONS = {
       actes,
       convocatories,
       altresDocs,
+      reglamentFiles: driveDocs.reglamentFiles || [],
       comunicats: driveDocs.comunicats || [],
-      documents: (docs || []).map(d => ({
+      documents: docsList.map(d => ({
         idRelacio: d.id_relacio,
         tipusEntitat: d.tipus_entitat,
         idEntitat: d.id_entitat,
@@ -932,110 +1177,388 @@ const SUPABASE_ACTIONS = {
   },
 
   async saveMeeting(_token, payload) {
-    const id = payload.idReunio || `REU-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const { error } = await getSupabase().from('reunions').upsert({
+    const sb = getSupabase();
+    const isNew = !payload.idReunio;
+    const id = payload.idReunio || genShortId(`REU-${new Date().getFullYear()}`);
+    const record = {
       id_reunio: id,
       tipus: payload.tipus || 'Ordinària',
       data: payload.data,
       hora: payload.hora || '',
       lloc: payload.lloc || 'Comunitat Saturno',
-      estat: payload.estat || 'Esborrany',
-      assistents: payload.assistents || '',
-      doc_convocatoria_url: payload.docConvocatoriaUrl || '',
-      doc_acta_url: payload.docActaUrl || '',
       observacions: payload.observacions || ''
-    }, { onConflict: 'id_reunio' });
+    };
+    if (isNew || payload.estat !== undefined) {
+      record.estat = payload.estat || 'Esborrany_Convocatoria';
+    }
+    if (payload.assistents !== undefined) record.assistents = payload.assistents || '';
+    if (payload.docConvocatoriaUrl !== undefined) record.doc_convocatoria_url = payload.docConvocatoriaUrl || '';
+    if (payload.docActaUrl !== undefined) record.doc_acta_url = payload.docActaUrl || '';
+
+    const { error } = await sb.from('reunions').upsert(record, { onConflict: 'id_reunio' });
     if (error) throw new Error(error.message);
+
+    if (isNew && Array.isArray(payload.punts) && payload.punts.length > 0) {
+      const puntsRows = payload.punts.map((p, idx) => ({
+        id_punt: genShortId('P'),
+        id_reunio: id,
+        ordre: idx + 1,
+        titol: p.titol,
+        descripcio: p.descripcio || '',
+        origen_tema_id: p.origenTemaId || '',
+        decisio_junta: 'Pendent',
+        requereix_actuacio: Boolean(p.requereixActuacio),
+        estat_execucio: p.requereixActuacio ? 'No fet' : 'N/A'
+      }));
+      const { error: pErr } = await sb.from('punts_reunio').insert(puntsRows);
+      if (pErr) throw new Error(pErr.message);
+
+      const topicIds = payload.punts.map(p => p.origenTemaId).filter(Boolean);
+      if (topicIds.length > 0) {
+        const { error: tErr } = await sb.from('temes_pendents').update({ estat: 'Assignat' }).in('id', topicIds);
+        if (tErr) console.warn('[TopicsUpdate]', tErr.message);
+      }
+    }
+
+    if (!isNew && Array.isArray(payload.importTopics) && payload.importTopics.length > 0) {
+      const { count } = await sb.from('punts_reunio').select('id_punt', { count: 'exact', head: true }).eq('id_reunio', id);
+      let nextOrd = (count || 0) + 1;
+      const newPunts = payload.importTopics.map(tp => ({
+        id_punt: genShortId('P'),
+        id_reunio: id,
+        ordre: nextOrd++,
+        titol: tp.titol,
+        descripcio: tp.descripcio || '',
+        origen_tema_id: tp.origenTemaId || '',
+        decisio_junta: 'Pendent',
+        requereix_actuacio: true,
+        estat_execucio: 'No fet'
+      }));
+      const { error: impErr } = await sb.from('punts_reunio').insert(newPunts);
+      if (impErr) throw new Error(impErr.message);
+      const topicIds = payload.importTopics.map(p => p.origenTemaId).filter(Boolean);
+      if (topicIds.length > 0) {
+        await sb.from('temes_pendents').update({ estat: 'Assignat' }).in('id', topicIds);
+      }
+    }
+
     return { ok: true, idReunio: id };
   },
 
   async saveMeetingPoint(_token, payload) {
+    const sb = getSupabase();
     const id = payload.idPunt || genShortId('P');
-    const { error } = await getSupabase().from('punts_reunio').upsert({
+    let ordre = Number(payload.ordre);
+    if (!ordre || isNaN(ordre)) {
+      const { count } = await sb.from('punts_reunio').select('id_punt', { count: 'exact', head: true }).eq('id_reunio', payload.idReunio);
+      ordre = (count || 0) + 1;
+    }
+    const { error } = await sb.from('punts_reunio').upsert({
       id_punt: id,
       id_reunio: payload.idReunio,
-      ordre: Number(payload.ordre) || 1,
+      ordre,
       titol: payload.titol,
       descripcio: payload.descripcio || '',
       origen_tema_id: payload.origenTemaId || '',
       decisio_junta: payload.decisio || 'Pendent',
       detall_acord: payload.detallAcord || '',
       requereix_actuacio: Boolean(payload.requereixActuacio),
-      estat_execucio: payload.estatExecucio || 'N/A',
+      estat_execucio: payload.estatExecucio || (payload.requereixActuacio ? 'No fet' : 'N/A'),
       responsable: payload.responsable || '',
       data_limit: payload.dataLimit || null,
       data_compliment: payload.dataCompliment || null,
       id_actuacio_obra: payload.idActuacioObra || '',
-      notes_seguiment: payload.notesSeguiment || ''
+      notes_seguiment: payload.notesSeguiment || '',
+      afegit_en_reunio: Boolean(payload.afegitEnReunio),
+      vots_favor: payload.votsFavor ?? null,
+      vots_contra: payload.votsContra ?? null,
+      abstencions: payload.abstencions ?? null
     }, { onConflict: 'id_punt' });
     if (error) throw new Error(error.message);
     return { ok: true, idPunt: id };
   },
 
   async deleteMeetingPoint(_token, idPunt) {
-    const { error } = await getSupabase().from('punts_reunio').delete().eq('id_punt', idPunt);
+    const sb = getSupabase();
+    const { data: pt } = await sb.from('punts_reunio').select('origen_tema_id').eq('id_punt', idPunt).maybeSingle();
+    const { error } = await sb.from('punts_reunio').delete().eq('id_punt', idPunt);
     if (error) throw new Error(error.message);
+    if (pt && pt.origen_tema_id) {
+      await sb.from('temes_pendents').update({ estat: 'Obert' }).eq('id', pt.origen_tema_id).eq('estat', 'Assignat');
+    }
     return { ok: true };
   },
 
   async updatePointDecisionsBatch(_token, decisions) {
-    for (const d of (decisions || [])) {
-      await getSupabase().from('punts_reunio').update({
+    const sb = getSupabase();
+    const tasks = (decisions || []).map(d =>
+      sb.from('punts_reunio').update({
         decisio_junta: d.decisio,
         detall_acord: d.detallAcord || '',
+        responsable: d.responsable || '',
+        data_limit: d.dataLimit || null,
+        id_actuacio_obra: d.idActuacioObra || '',
         requereix_actuacio: Boolean(d.requereixActuacio),
-        estat_execucio: d.estatExecucio || 'No fet'
-      }).eq('id_punt', d.idPunt);
-    }
+        estat_execucio: d.estatExecucio || (d.requereixActuacio ? 'No fet' : 'N/A'),
+        vots_favor: d.votsFavor ?? null,
+        vots_contra: d.votsContra ?? null,
+        abstencions: d.abstencions ?? null
+      }).eq('id_punt', d.idPunt)
+    );
+    const results = await Promise.all(tasks);
+    const failed = results.find(r => r.error);
+    if (failed) throw new Error(failed.error.message);
     return { ok: true };
   },
 
-  async generateConvocatoriaFromMeeting(_token, idReunio) {
+  async uploadAttachmentToDrive(_token, payload) {
+    const uploaded = await callSyncDriveEdge_({
+      action: 'upload_attachment',
+      fileName: payload.fileName,
+      base64Data: payload.base64Data,
+      mimeType: payload.mimeType || 'application/octet-stream'
+    });
+    if (payload.tipusEntitat && payload.idEntitat) {
+      await SUPABASE_ACTIONS.linkDocumentToEntity(_token, {
+        tipusEntitat: payload.tipusEntitat,
+        idEntitat: payload.idEntitat,
+        tipusDoc: payload.tipusDoc || 'Adjunt',
+        nomDoc: uploaded.name || payload.fileName,
+        driveFileId: uploaded.id || '',
+        url: uploaded.url || ''
+      });
+    }
+    _driveDocsCache = null;
+    return { ok: true, id: uploaded.id, name: uploaded.name, url: uploaded.url };
+  },
+
+  async sendConvocatoria(_token, payload) {
+    const idReunio = typeof payload === 'string' ? payload : payload.idReunio;
+    const motiuCanvi = typeof payload === 'object' ? (payload.motiuCanvi || '') : '';
+    const sendEmail = typeof payload === 'object' ? (payload.sendEmail !== false) : true;
+
     const data = await SUPABASE_ACTIONS.getMeetingsData();
     const m = data.reunions.find(r => r.idReunio === idReunio);
     if (!m) throw new Error('Reunió no trobada.');
-    const puntsHtml = (m.punts || []).map((p, i) => `<div class="point"><strong>${p.ordre || (i + 1)}. ${escapeHtml(p.titol)}</strong>${p.descripcio ? `<p>${escapeHtml(p.descripcio)}</p>` : ''}</div>`).join('');
-    openPrintableDocument_(`${m.data}-Convocatoria`, `
-      <h2>Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac</h2>
-      <h1>CONVOCATÒRIA DE REUNIÓ ${escapeHtml((m.tipus || 'ORDINÀRIA').toUpperCase())}</h1>
-      <div class="meta">Data: <strong>${escapeHtml(m.data)}</strong> · Hora: <strong>${escapeHtml(m.hora || '19:00h')}</strong> · Lloc: <strong>${escapeHtml(m.lloc)}</strong></div>
-      <h3>Ordre del dia</h3>
-      ${puntsHtml || '<p>Sense punts definits.</p>'}
-    `);
-    await getSupabase().from('reunions').update({ estat: 'Convocada' }).eq('id_reunio', idReunio);
-    return { ok: true, printable: true };
+
+    const nextVersio = Number(m.convocatoriaVersio || 0) + 1;
+    const isRectificacio = nextVersio > 1;
+    const docTitle = isRectificacio
+      ? `${m.data} - Convocatòria (${m.tipus || 'Ordinària'}) v${nextVersio} Rectificada`
+      : `${m.data} - Convocatòria (${m.tipus || 'Ordinària'}) v1`;
+
+    const puntsHtml = (m.punts || []).map((p, i) => `
+      <div style="margin-bottom:12px;">
+        <strong>${p.ordre || (i + 1)}. ${escapeHtml(p.titol)}</strong>
+        ${p.descripcio ? `<p style="margin:4px 0 0;color:#475569;">${escapeHtml(p.descripcio)}</p>` : ''}
+      </div>`).join('');
+
+    const rectBanner = isRectificacio
+      ? `<div style="background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:6px;margin-bottom:14px;">
+          <strong>RECTIFICACIÓ (Versió ${nextVersio}):</strong> Aquesta convocatòria substitueix l'anterior.${motiuCanvi ? `<br><em>Motiu: ${escapeHtml(motiuCanvi)}</em>` : ''}
+        </div>`
+      : '';
+
+    const htmlContent = `
+      <div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.5;">
+        <p style="font-size:12px;color:#64748b;margin-bottom:4px;">Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac</p>
+        <h1 style="margin:0 0 12px;">CONVOCATÒRIA DE JUNTA ${escapeHtml((m.tipus || 'ORDINÀRIA').toUpperCase())}</h1>
+        ${rectBanner}
+        <p><strong>Data:</strong> ${escapeHtml(m.data)} · <strong>Hora:</strong> ${escapeHtml(m.hora || '19:00h')} · <strong>Lloc:</strong> ${escapeHtml(m.lloc || 'Comunitat Saturno')}</p>
+        ${m.observacions ? `<p><strong>Observacions:</strong> ${escapeHtml(m.observacions)}</p>` : ''}
+        <hr style="border:none;border-top:1px solid #cbd5e1;margin:16px 0;">
+        <h3>Ordre del dia</h3>
+        ${puntsHtml || '<p>Sense punts definits.</p>'}
+      </div>`;
+
+    const emailSubject = isRectificacio
+      ? `[Comunitat Saturno] RECTIFICACIÓ Convocatòria ${m.tipus || 'Ordinària'} · ${m.data} (v${nextVersio})`
+      : `[Comunitat Saturno] Convocatòria Junta ${m.tipus || 'Ordinària'} · ${m.data}`;
+
+    const emailHtml = `
+      ${htmlContent}
+      <hr style="border:none;border-top:1px solid #cbd5e1;margin:16px 0;">
+      <p><a href="__DRIVE_DOC_URL__" style="display:inline-block;padding:10px 16px;background:#0f766e;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;">Obrir convocatòria a Google Drive</a></p>
+      <p style="font-size:12px;color:#64748b;">També pots consultar tota la documentació al portal de la Comunitat Saturno.</p>`;
+
+    const edgeRes = await callSyncDriveEdge_({
+      action: 'publish_meeting_doc',
+      kind: 'convocatoria',
+      idReunio,
+      fileName: docTitle,
+      htmlContent,
+      sendEmail,
+      emailSubject,
+      emailHtml
+    });
+
+    const nowIso = new Date().toISOString();
+    const { error } = await getSupabase().from('reunions').update({
+      estat: 'Convocada',
+      convocatoria_versio: nextVersio,
+      convocatoria_motiu_canvi: motiuCanvi,
+      data_enviament_convocatoria: nowIso,
+      doc_convocatoria_id: edgeRes.doc.id,
+      doc_convocatoria_url: edgeRes.doc.url
+    }).eq('id_reunio', idReunio);
+    if (error) throw new Error(error.message);
+
+    await SUPABASE_ACTIONS.linkDocumentToEntity(_token, {
+      tipusEntitat: 'Reunio',
+      idEntitat: idReunio,
+      tipusDoc: 'Convocatòria',
+      nomDoc: edgeRes.doc.name || docTitle,
+      driveFileId: edgeRes.doc.id,
+      url: edgeRes.doc.url
+    });
+
+    _driveDocsCache = null;
+    return { ok: true, versio: nextVersio, doc: edgeRes.doc, email: edgeRes.email };
   },
 
-  async transferConvocatoriaToActa(_token, payload) {
+  async generateConvocatoriaFromMeeting(_token, idReunio) {
+    return SUPABASE_ACTIONS.sendConvocatoria(_token, { idReunio, sendEmail: false });
+  },
+
+  async validateConvocatoria(_token, idReunio) {
     const { error } = await getSupabase().from('reunions').update({
-      estat: 'Acta_Esborrany',
-      assistents: payload.assistents || ''
-    }).eq('id_reunio', payload.idReunio);
+      estat: 'Convocatoria_Validada',
+      data_validacio_convocatoria: new Date().toISOString()
+    }).eq('id_reunio', idReunio);
     if (error) throw new Error(error.message);
     return { ok: true };
   },
 
-  async approveActa(_token, idReunio) {
+  async reopenConvocatoriaForEdit(_token, idReunio) {
+    const { error } = await getSupabase().from('reunions').update({
+      estat: 'Convocada'
+    }).eq('id_reunio', idReunio);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  },
+
+  async finalizeMeetingAndGenerateActa(_token, payload) {
+    const sb = getSupabase();
+    const idReunio = payload.idReunio;
+    if (Array.isArray(payload.decisions) && payload.decisions.length > 0) {
+      await SUPABASE_ACTIONS.updatePointDecisionsBatch(_token, payload.decisions);
+    }
+
     const data = await SUPABASE_ACTIONS.getMeetingsData();
     const m = data.reunions.find(r => r.idReunio === idReunio);
-    if (m) {
-      const puntsHtml = (m.punts || []).map((p, i) => `<div class="point"><strong>${p.ordre || (i + 1)}. ${escapeHtml(p.titol)}</strong> [${escapeHtml(p.decisio)}]<p>${escapeHtml(p.descripcio)}</p>${p.detallAcord ? `<p><em>Acord: ${escapeHtml(p.detallAcord)}</em></p>` : ''}</div>`).join('');
-      openPrintableDocument_(`${m.data}-Acta`, `
-        <h2>Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac</h2>
-        <h1>ACTA DE REUNIÓ ${escapeHtml((m.tipus || 'ORDINÀRIA').toUpperCase())}</h1>
-        <div class="meta">Data: <strong>${escapeHtml(m.data)}</strong> · Assistents: <strong>${escapeHtml(m.assistents || '—')}</strong></div>
-        <h3>Punts i acords</h3>
-        ${puntsHtml}
-      `);
+    if (!m) throw new Error('Reunió no trobada.');
+
+    // Actualitzar estat dels temes vinculats segons decisió
+    for (const pt of (m.punts || [])) {
+      if (!pt.origenTemaId) continue;
+      if (pt.decisio === 'Ajornat' && payload.reopenDeferredTopics !== false) {
+        await sb.from('temes_pendents').update({ estat: 'Obert' }).eq('id', pt.origenTemaId);
+      } else if (pt.decisio === 'Aprovat' || pt.decisio === 'No aprovat') {
+        await sb.from('temes_pendents').update({ estat: 'Resolt' }).eq('id', pt.origenTemaId);
+      }
     }
-    const { error } = await getSupabase().from('reunions').update({ estat: 'Acta_Aprovada' }).eq('id_reunio', idReunio);
+
+    const assistentsStr = payload.assistents || m.assistents || '—';
+    const observacionsStr = payload.observacions !== undefined ? payload.observacions : (m.observacions || '');
+    const assistentsDetall = Array.isArray(payload.assistentsDetall) ? payload.assistentsDetall : (m.assistentsDetall || []);
+
+    const approvedPts = (m.punts || []).filter(p => p.decisio === 'Aprovat');
+    const rejectedPts = (m.punts || []).filter(p => p.decisio === 'No aprovat');
+    const deferredPts = (m.punts || []).filter(p => p.decisio === 'Ajornat');
+    const infoPts = (m.punts || []).filter(p => p.decisio !== 'Aprovat' && p.decisio !== 'No aprovat' && p.decisio !== 'Ajornat');
+
+    const renderPtsSection = (title, list, emptyMsg) => {
+      if (!list.length) return `<h3>${escapeHtml(title)} (0)</h3><p style="color:#64748b;"><em>${escapeHtml(emptyMsg)}</em></p>`;
+      return `<h3>${escapeHtml(title)} (${list.length})</h3>` + list.map(p => `
+        <div style="margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;">
+          <strong>${p.ordre}. ${escapeHtml(p.titol)}</strong>${p.afegitEnReunio ? ' <span style="font-size:11px;color:#0f766e;">(Punt afegit a la reunió)</span>' : ''}
+          ${p.descripcio ? `<p style="margin:4px 0;color:#475569;">${escapeHtml(p.descripcio)}</p>` : ''}
+          ${p.detallAcord ? `<p style="margin:4px 0;"><strong>Acord / Resolució:</strong> ${escapeHtml(p.detallAcord)}</p>` : ''}
+          ${(p.votsFavor != null || p.votsContra != null || p.abstencions != null) ? `<p style="margin:4px 0;font-size:12px;color:#475569;">Vots: A favor ${p.votsFavor ?? 0} · En contra ${p.votsContra ?? 0} · Abstencions ${p.abstencions ?? 0}</p>` : ''}
+          ${(p.responsable || p.dataLimit) ? `<p style="margin:4px 0;font-size:12px;color:#475569;">${p.responsable ? `Responsable: ${escapeHtml(p.responsable)}` : ''}${p.dataLimit ? ` · Data límit: ${escapeHtml(p.dataLimit)}` : ''}</p>` : ''}
+        </div>`).join('');
+    };
+
+    const isFinal = Boolean(payload.approveImmediately);
+    const docTitle = isFinal
+      ? `${m.data} - Acta (${m.tipus || 'Ordinària'})`
+      : `${m.data} - Acta (${m.tipus || 'Ordinària'}) Esborrany`;
+
+    const htmlContent = `
+      <div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.5;">
+        <p style="font-size:12px;color:#64748b;margin-bottom:4px;">Comunitat Saturno · Camí Nou, 14 · Caldes d'Estrac</p>
+        <h1 style="margin:0 0 12px;">ACTA DE REUNIÓ ${escapeHtml((m.tipus || 'ORDINÀRIA').toUpperCase())}${isFinal ? '' : ' (ESBORRANY)'}</h1>
+        <p><strong>Data:</strong> ${escapeHtml(m.data)} · <strong>Hora:</strong> ${escapeHtml(m.hora || '19:00h')} · <strong>Lloc:</strong> ${escapeHtml(m.lloc || 'Comunitat Saturno')}</p>
+        <p><strong>Assistents:</strong> ${escapeHtml(assistentsStr)}</p>
+        ${observacionsStr ? `<p><strong>Observacions:</strong> ${escapeHtml(observacionsStr)}</p>` : ''}
+        <hr style="border:none;border-top:1px solid #cbd5e1;margin:16px 0;">
+        ${renderPtsSection('1. Punts aprovats', approvedPts, 'Cap punt aprovat.')}
+        ${renderPtsSection('2. Punts no aprovats', rejectedPts, 'Cap punt rebutjat.')}
+        ${renderPtsSection('3. Punts ajornats', deferredPts, 'Cap punt ajornat.')}
+        ${infoPts.length > 0 ? renderPtsSection('4. Punts informatius / Altres', infoPts, '') : ''}
+      </div>`;
+
+    const emailSubject = `[Comunitat Saturno] Acta Junta ${m.tipus || 'Ordinària'} · ${m.data}`;
+    const emailHtml = `
+      ${htmlContent}
+      <hr style="border:none;border-top:1px solid #cbd5e1;margin:16px 0;">
+      <p><a href="__DRIVE_DOC_URL__" style="display:inline-block;padding:10px 16px;background:#0f766e;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;">Obrir Acta a Google Drive</a></p>`;
+
+    const edgeRes = await callSyncDriveEdge_({
+      action: 'publish_meeting_doc',
+      kind: 'acta',
+      idReunio,
+      fileName: docTitle,
+      htmlContent,
+      sendEmail: Boolean(isFinal && payload.sendEmail),
+      emailSubject,
+      emailHtml
+    });
+
+    const { error } = await sb.from('reunions').update({
+      estat: isFinal ? 'Acta_Aprovada' : 'Acta_Esborrany',
+      assistents: assistentsStr,
+      assistents_detall: assistentsDetall,
+      observacions: observacionsStr,
+      doc_acta_id: edgeRes.doc.id,
+      doc_acta_url: edgeRes.doc.url
+    }).eq('id_reunio', idReunio);
     if (error) throw new Error(error.message);
-    return { ok: true, printable: true };
+
+    await SUPABASE_ACTIONS.linkDocumentToEntity(_token, {
+      tipusEntitat: 'Reunio',
+      idEntitat: idReunio,
+      tipusDoc: 'Acta',
+      nomDoc: edgeRes.doc.name || docTitle,
+      driveFileId: edgeRes.doc.id,
+      url: edgeRes.doc.url
+    });
+
+    _driveDocsCache = null;
+    return { ok: true, doc: edgeRes.doc, email: edgeRes.email };
+  },
+
+  async transferConvocatoriaToActa(_token, payload) {
+    return SUPABASE_ACTIONS.finalizeMeetingAndGenerateActa(_token, {
+      idReunio: payload.idReunio,
+      assistents: payload.assistents || '',
+      approveImmediately: false
+    });
+  },
+
+  async approveActa(_token, idReunio, sendEmail = true) {
+    return SUPABASE_ACTIONS.finalizeMeetingAndGenerateActa(_token, {
+      idReunio,
+      approveImmediately: true,
+      sendEmail: Boolean(sendEmail)
+    });
   },
 
   async updatePointExecution(_token, payload) {
-    const update = { estat_execucio: payload.estatExecucio };
-    if (payload.estatExecucio === 'Fet') update.data_compliment = new Date().toISOString().slice(0, 10);
+    const update = {
+      estat_execucio: payload.estatExecucio,
+      data_compliment: payload.estatExecucio === 'Fet' ? new Date().toISOString().slice(0, 10) : null
+    };
     const { error } = await getSupabase().from('punts_reunio').update(update).eq('id_punt', payload.idPunt);
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -1076,9 +1599,17 @@ const SUPABASE_ACTIONS = {
   },
 
   async saveMeetingsOrder(_token, order) {
-    for (let i = 0; i < (order || []).length; i++) {
-      await getSupabase().from('reunions').update({ ordre: i + 1 }).eq('id_reunio', order[i]);
+    const sb = getSupabase();
+    if (!Array.isArray(order) || order.length === 0) {
+      const { error } = await sb.from('reunions').update({ ordre: 0 }).neq('id_reunio', '');
+      if (error) throw new Error(error.message);
+      return { ok: true };
     }
+    const results = await Promise.all(
+      order.map((idReu, i) => sb.from('reunions').update({ ordre: i + 1 }).eq('id_reunio', idReu))
+    );
+    const failed = results.find(r => r.error);
+    if (failed) throw new Error(failed.error.message);
     return { ok: true };
   },
 
@@ -1116,18 +1647,77 @@ const SUPABASE_ACTIONS = {
   async getWorksData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data, error }, { data: docs }, { data: reuns }] = await Promise.all([
+    const [{ data, error }, { data: docs }, { data: reuns }, { data: allPunts }] = await Promise.all([
       sb.from('reformes_incidencies').select('*').order('data_actualitzacio', { ascending: false }),
       sb.from('actuacions_documents').select('*').eq('tipus_entitat', 'Obra_Reforma'),
-      sb.from('reunions').select('*').order('data', { ascending: false }).limit(1)
+      sb.from('reunions').select('*').order('data', { ascending: false }),
+      sb.from('punts_reunio').select('*').order('ordre', { ascending: true })
     ]);
     if (error) throw new Error(error.message);
+
+    const reunionsById = new Map((reuns || []).map(r => [r.id_reunio, r]));
+    const latestActaRow = (reuns || []).find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada') || (reuns && reuns[0]) || null;
+    const currentActaPunts = latestActaRow
+      ? (allPunts || [])
+          .filter(p => p.id_reunio === latestActaRow.id_reunio && p.decisio_junta === 'Aprovat' && p.requereix_actuacio)
+          .map(p => mapMeetingPoint_(p))
+      : [];
+
+    const linkedPointsByWork = {};
+    (allPunts || []).forEach(p => {
+      const ids = String(p.id_actuacio_obra || '').split(',').map(s => s.trim()).filter(Boolean);
+      const reu = reunionsById.get(p.id_reunio);
+      ids.forEach(wId => {
+        if (!linkedPointsByWork[wId]) linkedPointsByWork[wId] = [];
+        linkedPointsByWork[wId].push({
+          idReunio: p.id_reunio,
+          data: reu ? reu.data : '',
+          ordre: p.ordre,
+          titol: p.titol,
+          decisio: p.decisio_junta,
+          docActaUrl: reu ? reu.doc_acta_url : ''
+        });
+      });
+    });
+
+    const movIds = Array.from(new Set((docs || []).map(d => d.id_moviment_banc).filter(Boolean)));
+    const movAmountById = new Map();
+    if (movIds.length > 0) {
+      const { data: movRows } = await sb.from('moviments_banc').select('id_hash,import').in('id_hash', movIds);
+      (movRows || []).forEach(m => movAmountById.set(m.id_hash, Math.abs(Number(m.import) || 0)));
+    }
+
+    const bankTotalByWork = {};
+    (docs || []).forEach(d => {
+      if (d.id_moviment_banc && movAmountById.has(d.id_moviment_banc)) {
+        bankTotalByWork[d.id_entitat] = (bankTotalByWork[d.id_entitat] || 0) + movAmountById.get(d.id_moviment_banc);
+      }
+    });
+
     return {
       ok: true,
       isBoard: prof.isBoard,
-      documents: (docs || []).map(d => ({ idRelacio: d.id_relacio, tipusEntitat: d.tipus_entitat, idEntitat: d.id_entitat, tipusDoc: d.tipus_doc, nomDoc: d.nom_doc, url: d.url })),
-      currentActa: (reuns && reuns[0]) ? { idReunio: reuns[0].id_reunio, tipus: reuns[0].tipus, data: reuns[0].data, docActaUrl: reuns[0].doc_acta_url, punts: [] } : null,
-      works: (data || []).map(w => ({
+      documents: (docs || []).map(d => ({
+        idRelacio: d.id_relacio,
+        tipusEntitat: d.tipus_entitat,
+        idEntitat: d.id_entitat,
+        tipusDoc: d.tipus_doc,
+        nomDoc: d.nom_doc,
+        url: d.url,
+        idMovimentBanc: d.id_moviment_banc
+      })),
+      currentActa: latestActaRow
+        ? {
+            idReunio: latestActaRow.id_reunio,
+            tipus: latestActaRow.tipus,
+            data: latestActaRow.data,
+            docActaUrl: latestActaRow.doc_acta_url,
+            punts: currentActaPunts
+          }
+        : null,
+      driveTree: [],
+      works: (data || []).map((w, idx) => ({
+        rowNumber: idx + 1,
         id: w.id,
         any: w.any_num,
         titol: w.titol,
@@ -1137,13 +1727,17 @@ const SUPABASE_ACTIONS = {
         importFinal: Number(w.import_final_eur),
         estat: w.estat,
         enllacDrive: w.enllac_drive,
-        dataActualitzacio: w.data_actualitzacio
+        enllac: w.enllac_drive,
+        dataActualitzacio: w.data_actualitzacio,
+        linkedPoints: linkedPointsByWork[w.id] || [],
+        linkedBankTotal: Math.round((bankTotalByWork[w.id] || 0) * 100) / 100
       }))
     };
   },
 
   async saveWorkItem(_token, payload) {
     const id = payload.id || genShortId('OBR');
+    const enllac = payload.enllacDrive !== undefined ? payload.enllacDrive : (payload.enllac || '');
     const { error } = await getSupabase().from('reformes_incidencies').upsert({
       id,
       any_num: Number(payload.any) || new Date().getFullYear(),
@@ -1153,7 +1747,7 @@ const SUPABASE_ACTIONS = {
       pressupost_eur: Number(payload.pressupost) || 0,
       import_final_eur: Number(payload.importFinal) || 0,
       estat: payload.estat || 'Pendent',
-      enllac_drive: payload.enllacDrive || '',
+      enllac_drive: enllac,
       data_actualitzacio: new Date().toISOString().slice(0, 10)
     }, { onConflict: 'id' });
     if (error) throw new Error(error.message);
@@ -1167,45 +1761,67 @@ const SUPABASE_ACTIONS = {
   },
 
   async createWorkFromPoint(_token, { idPunt }) {
-    const { data: p, error } = await getSupabase().from('punts_reunio').select('*').eq('id_punt', idPunt).single();
+    const sb = getSupabase();
+    const { data: p, error } = await sb.from('punts_reunio').select('*').eq('id_punt', idPunt).single();
     if (error || !p) throw new Error('Punt no trobat.');
     const res = await SUPABASE_ACTIONS.saveWorkItem(_token, {
       titol: p.titol,
       descripcio: p.detall_acord || p.descripcio || '',
       estat: 'Aprovat'
     });
-    await getSupabase().from('punts_reunio').update({ id_actuacio_obra: res.id }).eq('id_punt', idPunt);
+    const prevIds = String(p.id_actuacio_obra || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (!prevIds.includes(res.id)) prevIds.push(res.id);
+    const { error: uErr } = await sb.from('punts_reunio').update({ id_actuacio_obra: prevIds.join(', ') }).eq('id_punt', idPunt);
+    if (uErr) throw new Error(uErr.message);
     return res;
   },
 
   async getServicesData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: cfg }, { data: provs }, { data: dashCfg }] = await Promise.all([
-      sb.from('serveis_config').select('*').order('ordre'),
-      sb.from('proveidors').select('*').order('ordre'),
-      sb.from('comunitat_config').select('value').eq('key', 'services_dashboard').maybeSingle()
+    const [{ data: cfg }, { data: provs }, { data: cfgRows }] = await Promise.all([
+      sb.from('serveis_config').select('*').order('ordre').order('id'),
+      sb.from('proveidors').select('*').order('ordre').order('id'),
+      sb.from('comunitat_config').select('key,value').in('key', ['services_dashboard', 'services_order'])
     ]);
+    const cfgMap = new Map((cfgRows || []).map(r => [r.key, r.value]));
+    const dashCfg = cfgMap.get('services_dashboard');
+    const orderCfg = cfgMap.get('services_order');
     return {
       ok: true,
       isBoard: prof.isBoard,
       configItems: (cfg || []).map(r => ({ rowNumber: r.id, seccio: r.seccio, clau: r.clau, valor: r.valor, notes: r.notes })),
-      dashboardSections: (dashCfg && Array.isArray(dashCfg.value)) ? dashCfg.value : [],
-      hasCustomOrder: true,
+      dashboardSections: Array.isArray(dashCfg) ? dashCfg : ['Assegurança', 'Neteja'],
+      order: Array.isArray(orderCfg) ? orderCfg : [],
+      hasCustomOrder: Array.isArray(orderCfg) && orderCfg.length > 0,
       assegurancaFiles: [],
       providers: provs || []
     };
   },
 
-  async updateServiceConfigRow(_token, rowNumber, valor, notes, seccio, clau, isDelete) {
+  async updateServiceConfigRow(_token, rowNumber, valor, notes, seccio, clau, isDelete, origSeccio, origClau) {
     const sb = getSupabase();
-    if (isDelete && rowNumber) {
-      const { error } = await sb.from('serveis_config').delete().eq('id', rowNumber);
+    if (isDelete) {
+      if (rowNumber) {
+        const { error } = await sb.from('serveis_config').delete().eq('id', rowNumber);
+        if (error) throw new Error(error.message);
+      } else if (origSeccio && origClau) {
+        const { error } = await sb.from('serveis_config').delete().eq('seccio', origSeccio).eq('clau', origClau);
+        if (error) throw new Error(error.message);
+      }
+      return { ok: true };
+    }
+    if (rowNumber) {
+      const { error } = await sb.from('serveis_config').update({
+        seccio,
+        clau,
+        valor: valor || '',
+        notes: notes || ''
+      }).eq('id', rowNumber);
       if (error) throw new Error(error.message);
       return { ok: true };
     }
     const { error } = await sb.from('serveis_config').upsert({
-      ...(rowNumber ? { id: rowNumber } : {}),
       seccio,
       clau,
       valor: valor || '',
@@ -1217,6 +1833,11 @@ const SUPABASE_ACTIONS = {
 
   async saveProviderRow(_token, data) {
     const sb = getSupabase();
+    if (data.deleteProviderId) {
+      const { error } = await sb.from('proveidors').delete().eq('id', data.deleteProviderId);
+      if (error) throw new Error(error.message);
+      return { ok: true };
+    }
     if (data.deleteSection && data.seccio) {
       const { error } = await sb.from('serveis_config').delete().eq('seccio', data.seccio);
       if (error) throw new Error(error.message);
@@ -1233,9 +1854,11 @@ const SUPABASE_ACTIONS = {
   },
 
   async saveServicesOrder(_token, order) {
-    for (let i = 0; i < (order || []).length; i++) {
-      await getSupabase().from('serveis_config').update({ ordre: (i + 1) * 10 }).eq('seccio', order[i]);
-    }
+    const { error } = await getSupabase().from('comunitat_config').upsert({
+      key: 'services_order',
+      value: Array.isArray(order) ? order : []
+    }, { onConflict: 'key' });
+    if (error) throw new Error(error.message);
     return { ok: true };
   },
 
@@ -1251,8 +1874,20 @@ const SUPABASE_ACTIONS = {
   async getAdminData() {
     const prof = await getCurrentSessionProfile();
     if (!prof.isBoard) throw new Error('FORBIDDEN');
-    const { data, error } = await getSupabase().from('propietaris').select('*').order('id');
+    const sb = getSupabase();
+    const [{ data, error }, { data: residents }] = await Promise.all([
+      sb.from('propietaris').select('*').order('id'),
+      sb.from('residents').select('*').order('id')
+    ]);
     if (error) throw new Error(error.message);
+
+    const resByPis = {};
+    (residents || []).forEach(r => {
+      if (!resByPis[r.pis]) {
+        resByPis[r.pis] = { id: r.id, pis: r.pis, nom: r.nom, cognoms: r.cognoms, correu: r.correu, telefon: r.telefon };
+      }
+    });
+
     return {
       ok: true,
       isBoard: prof.isBoard,
@@ -1267,7 +1902,8 @@ const SUPABASE_ACTIONS = {
         rol: o.rol,
         idioma: o.idioma,
         hasPassword: Boolean(o.has_password),
-        actiu: o.actiu
+        actiu: Boolean(o.actiu),
+        resident: resByPis[o.pis] || null
       }))
     };
   },
@@ -1275,20 +1911,57 @@ const SUPABASE_ACTIONS = {
   async saveAdminOwner(_token, payload) {
     const prof = await getCurrentSessionProfile();
     if (!prof.isBoard) throw new Error('FORBIDDEN');
+    const sb = getSupabase();
     const update = {};
     if (payload.rol !== undefined) update.rol = payload.rol;
     if (payload.nom !== undefined) update.nom = payload.nom;
     if (payload.cognoms !== undefined) update.cognoms = payload.cognoms;
     if (payload.telefon !== undefined) update.telefon = payload.telefon;
-    if (payload.actiu !== undefined) update.actiu = Boolean(payload.actiu);
+    if (payload.actiu !== undefined) update.actiu = normalizeBooleanActiu_(payload.actiu);
     if (payload.resetPassword !== undefined) update.has_password = Boolean(payload.resetPassword);
     if (payload.correu !== undefined) {
       const clean = String(payload.correu || '').trim().toLowerCase();
       update.correu = clean;
       update.emails = clean ? clean.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean) : [];
     }
-    const { error } = await getSupabase().from('propietaris').update(update).eq('pis', payload.pis);
-    if (error) throw new Error(error.message);
+
+    if (Object.keys(update).length > 0) {
+      const { error } = await sb.from('propietaris').update(update).eq('pis', payload.pis);
+      if (error) throw new Error(error.message);
+    }
+
+    if (payload.resident && payload.pis) {
+      const rNom = String(payload.resident.nom || '').trim();
+      const rCog = String(payload.resident.cognoms || '').trim();
+      const rTel = String(payload.resident.telefon || '').trim();
+      const rEmail = String(payload.resident.correu || '').trim().toLowerCase();
+      const isEmpty = !rNom && !rCog && !rTel && !rEmail;
+
+      const { data: existing } = await sb
+        .from('residents')
+        .select('id')
+        .eq('pis', payload.pis)
+        .order('id')
+        .limit(1)
+        .maybeSingle();
+
+      if (isEmpty && existing) {
+        const { error: dErr } = await sb.from('residents').delete().eq('id', existing.id);
+        if (dErr) throw new Error(dErr.message);
+      } else if (!isEmpty && existing) {
+        const { error: uErr } = await sb.from('residents').update({
+          nom: rNom, cognoms: rCog, telefon: rTel, correu: rEmail
+        }).eq('id', existing.id);
+        if (uErr) throw new Error(uErr.message);
+      } else if (!isEmpty) {
+        const { error: iErr } = await sb.from('residents').insert({
+          pis: payload.pis, nom: rNom, cognoms: rCog, telefon: rTel, correu: rEmail
+        });
+        if (iErr) throw new Error(iErr.message);
+      }
+    }
+
+    clearProfileCache_();
     return { ok: true };
   },
 
@@ -1316,6 +1989,10 @@ const ACTION_DRIVE_SCOPES = {
   saveMeetingPoint: ['reunions'],
   deleteMeetingPoint: ['reunions'],
   updatePointDecisionsBatch: ['reunions'],
+  sendConvocatoria: ['reunions'],
+  validateConvocatoria: ['reunions'],
+  reopenConvocatoriaForEdit: ['reunions'],
+  finalizeMeetingAndGenerateActa: ['reunions'],
   generateConvocatoriaFromMeeting: ['reunions'],
   transferConvocatoriaToActa: ['reunions'],
   approveActa: ['reunions'],
@@ -1375,3 +2052,15 @@ window.callSupabaseApi = async function (action, ...args) {
   }
   return result;
 };
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    computeQuartersStatus,
+    autoCategorizeMovement,
+    parseEuropeanNumber,
+    computeDerramaPaymentStatus,
+    computeMeetingStats_,
+    normalizeBooleanActiu_,
+    SUPABASE_ACTIONS
+  };
+}

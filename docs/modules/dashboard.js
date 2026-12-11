@@ -87,7 +87,7 @@ function renderDashboard_(res) {
     }
   });
 
-  const showPinBanner = (window._otpRequested || s.hasPin === false) && !window._pinBannerDismissed;
+  const showPinBanner = (window._otpRequested || s.hasPassword === false || s.hasPin === false) && !window._pinBannerDismissed;
 
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navDashboard'))}

@@ -227,7 +227,7 @@ async function generateMyCert(btn) {
   showToast(t('generatingDoc'));
   try {
     const res = await callApi('createCorrentPagamentCertificat', window.STATE.token);
-    openGeneratedDocModal(t('downloadCert'), res.url, res.name);
+    if (res && res.url) openGeneratedDocModal(t('downloadCert'), res.url, res.name);
   } catch (err) {
     onGasError(err);
   } finally {

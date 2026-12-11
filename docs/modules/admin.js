@@ -4,17 +4,20 @@ async function loadAdmin() {
     window.STATE.cache.admin = res;
     saveDataCache_();
     renderAdmin_(res);
-  } catch (err) { onGasError(err); }
+  } catch (err) {
+    renderAdmin_(window.STATE.cache.admin);
+    onGasError(err);
+  }
 }
 
 function renderAdmin_(res) {
   const sheetBtn = res.sheetUrl ? `<a class="btn btn-primary" href="${escapeHtml(safeUrl_(res.sheetUrl))}" target="_blank" rel="noopener">${icon('external-link')} ${t('openMasterSheet')}</a>` : '';
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navAdmin'))}
-    <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">${sheetBtn}<a class="btn" href="${escapeHtml(safeUrl_(res.driveUrl))}" target="_blank" rel="noopener">${icon('folder')} ${t('openDriveFolder')}</a><button type="button" class="btn btn-primary" id="btn-sync-drive" onclick="syncDriveNow()">${icon('refresh-cw')} ${t('syncDriveNow')}</button><div id="drive-sync-status" class="hidden" style="width:100%;margin-top:4px;"><div style="font-size:13px;color:var(--muted);margin-bottom:6px;" id="drive-sync-status-text"></div><div class="sync-progress-track" style="overflow:hidden;position:relative;"><div class="sync-progress-fill" style="width:35%;animation:cs-slide 1.2s ease-in-out infinite;"></div></div></div></div>
+    <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">${sheetBtn}<a class="btn" href="${escapeHtml(safeUrl_(res.driveUrl))}" target="_blank" rel="noopener">${icon('folder')} ${t('openDriveFolder')}</a><button type="button" class="btn btn-primary" id="btn-sync-drive" onclick="syncDriveNow()">${icon('refresh')} ${t('syncDriveNow')}</button><div id="drive-sync-status" class="hidden" style="width:100%;margin-top:4px;"><div style="font-size:13px;color:var(--muted);margin-bottom:6px;" id="drive-sync-status-text"></div><div class="sync-progress-track" style="overflow:hidden;position:relative;"><div class="sync-progress-fill" style="width:35%;animation:cs-slide 1.2s ease-in-out infinite;"></div></div></div></div>
     <div class="card"><h3 style="margin-top:0;">${t('ownersDirectory')}</h3><div class="table-wrap"><table class="mobile-cards"><thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th><th>${t('email')}</th><th>${t('phone')}</th><th>${escapeHtml(t('residentCol'))}</th><th>${t('colRole')}</th><th>${escapeHtml(t('passwordCol'))}</th><th>${t('activeUserLabel')}</th><th>${t('colActions')}</th></tr></thead><tbody>
     ${res.owners.map(o => {
-      const isAct = String(o.actiu || 'Sí').toLowerCase() !== 'no';
+      const isAct = typeof o.actiu === 'boolean' ? o.actiu : String(o.actiu || 'Sí').toLowerCase() !== 'no';
       const r = o.resident || {};
       const oName = `${o.nom || ''} ${o.cognoms || ''}`.trim().toLowerCase();
       const oEmail = (o.correu || '').trim().toLowerCase();
@@ -116,7 +119,7 @@ async function syncDriveNow() {
   const statusTxt = document.getElementById('drive-sync-status-text');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = `${icon('refresh-cw', 'icon-spin')} ${t('syncDriveRunning')}`;
+    btn.innerHTML = `${icon('refresh', 'icon-spin')} ${t('syncDriveRunning')}`;
   }
   if (statusBox && statusTxt) {
     statusTxt.textContent = t('syncDriveRunning');
@@ -132,7 +135,7 @@ async function syncDriveNow() {
     if (statusBox) statusBox.classList.add('hidden');
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveNow')}`;
+      btn.innerHTML = `${icon('refresh')} ${t('syncDriveNow')}`;
     }
   }
 }
@@ -145,7 +148,10 @@ async function changeRole(rowNumber, rol, pis) {
     if (target) target.rol = rol;
     invalidateCaches_(['myflat']);
     showToast(t('savedOk'), 'ok');
-  } catch (err) { onGasError(err); }
+  } catch (err) {
+    renderAdmin_(window.STATE.cache.admin);
+    onGasError(err);
+  }
 }
 
 async function resetOwnerPassword(rowNumber) {

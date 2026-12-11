@@ -150,7 +150,7 @@ function renderTreasury_(res) {
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navTreasury'))}
     ${subTabsHtml}
-    ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><input type="file" id="csv-file-input" accept=".csv" aria-label="CSV CaixaBankNow" style="width:auto;margin:0;"><button type="button" class="btn btn-primary" onclick="uploadBankCsv(this)">${icon('upload')} ${t('importCsv')}</button><button type="button" class="btn" onclick="syncBankFolder(this)">${icon('folder')} ${t('processFolder')}</button></div>` : ''}
+    ${res.isBoard ? `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><input type="file" id="csv-file-input" accept=".csv" aria-label="CSV CaixaBankNow" style="width:auto;margin:0;"><button type="button" class="btn btn-primary" onclick="uploadBankCsv(this)">${icon('upload')} ${t('importCsv')}</button></div>` : ''}
 
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
       <label for="tr-year-sel" style="margin:0;">${t('yearLabel')}</label>
@@ -345,23 +345,23 @@ function buildTreasuryMovsTableHtml_(list, isBoard, cats) {
   const hasMore = list.length > visible.length;
   const countLabel = t('showingXofY').replace('{x}', visible.length).replace('{y}', list.length);
 
-  return `<table><thead><tr><th>${t('colDate')}</th><th>${t('colConcept')}</th><th>${t('colAmount')}</th><th>${t('colBalance')}</th><th>${t('colCategory')}</th><th>${t('colRef')}</th><th>${t('colStatus')}</th>${isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead>
+  return `<table class="mobile-cards"><thead><tr><th>${t('colDate')}</th><th>${t('colConcept')}</th><th>${t('colAmount')}</th><th>${t('colBalance')}</th><th>${t('colCategory')}</th><th>${t('colRef')}</th><th>${t('colStatus')}</th>${isBoard ? `<th>${t('colActions')}</th>` : ''}</tr></thead>
     <tbody>${visible.map(m => {
       const isPend = String(m.estat || '').toLowerCase().includes('pendent');
       const catCell = isBoard
         ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('')}</select>`
         : escapeHtml(tVal(m.categoria));
       const actionCell = isBoard
-        ? `<td style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm btn-icon" style="background:var(--success-bg);border-color:var(--success);color:var(--success);" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar" aria-label="Conciliar">${icon('check')}</button>` : ''}<button type="button" class="btn btn-sm btn-icon" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">${icon('edit')}</button></td>`
+        ? `<td data-label="" style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm btn-icon" style="background:var(--success-bg);border-color:var(--success);color:var(--success);" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar" aria-label="Conciliar">${icon('check')}</button>` : ''}<button type="button" class="btn btn-sm btn-icon" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">${icon('edit')}</button></td>`
         : '';
       return `<tr>
-        <td>${escapeHtml(formatDateShort_(m.data))}</td>
-        <td>${escapeHtml(m.concepte)}</td>
-        <td style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${escapeHtml(formatEur(m.import))}</td>
-        <td>${escapeHtml(formatEur(m.saldo))}</td>
-        <td>${catCell}</td>
-        <td style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
-        <td><span class="badge ${isPend ? 'badge-warn' : 'badge-ok'}">${escapeHtml(tVal(m.estat))}</span></td>
+        <td data-label="${escapeHtml(t('colDate'))}">${escapeHtml(formatDateShort_(m.data))}</td>
+        <td data-label="${escapeHtml(t('colConcept'))}">${escapeHtml(m.concepte)}</td>
+        <td data-label="${escapeHtml(t('colAmount'))}" style="color:${m.import >= 0 ? 'var(--success)' : 'var(--danger)'};font-weight:600;">${escapeHtml(formatEur(m.import))}</td>
+        <td data-label="${escapeHtml(t('colBalance'))}">${escapeHtml(formatEur(m.saldo))}</td>
+        <td data-label="${escapeHtml(t('colCategory'))}">${catCell}</td>
+        <td data-label="${escapeHtml(t('colRef'))}" style="font-size:12px;color:var(--muted);">${escapeHtml(m.referencia || '—')}</td>
+        <td data-label="${escapeHtml(t('colStatus'))}"><span class="badge ${isPend ? 'badge-warn' : 'badge-ok'}">${escapeHtml(tVal(m.estat))}</span></td>
         ${actionCell}
       </tr>`;
     }).join('')}</tbody></table>
@@ -535,7 +535,6 @@ function renderQuotasTab_(res, subTabsHtml) {
         <select id="q-year-sel" onchange="loadTreasury(this.value)" style="width:auto;margin:0;min-height:34px;">
           ${allYrChoices.map(y => `<option value="${y}" ${yr === y ? 'selected' : ''}>20${y}</option>`).join('')}
         </select>
-        ${res.isBoard && quotas.length === 0 ? `<button type="button" class="btn btn-sm btn-primary" onclick="createQuotaYear_('${yr}')">${icon('plus')} ${t('createQuotaYear')} 20${yr}</button>` : ''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         ${res.isBoard && quotas.length > 0 ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalBatchQuotas_('${yr}')">${icon('edit')} ${escapeHtml(t('batchQuotasBtn'))}</button>` : ''}
@@ -1116,7 +1115,7 @@ async function submitReviewMovement(idHash) {
     if (linkDerrama) {
       invalidateCaches_(['dashboard']);
       showToast(t('savedOk'), 'ok');
-      loadTreasury();
+      loadTreasury((window.STATE.cache.treasury && window.STATE.cache.treasury.quotaYear) || getCurrentYearSuffix_());
       return;
     }
     const movs = (window.STATE.cache.treasury && window.STATE.cache.treasury.movements) || [];
@@ -1141,13 +1140,21 @@ async function submitReviewMovement(idHash) {
 function uploadBankCsv(btn) {
   const input = document.getElementById('csv-file-input');
   if (!input.files || !input.files[0]) return showToast(t('selectCsvFirst'), 'error');
+  const file = input.files[0];
+  if (file.size > 5 * 1024 * 1024) {
+    return showToast('El fitxer CSV supera el límit de 5 MB.', 'error');
+  }
   if (btn) btn.disabled = true;
   showToast(t('loading'));
   const reader = new FileReader();
+  reader.onerror = function() {
+    if (btn) btn.disabled = false;
+    showToast('Error llegint el fitxer CSV.', 'error');
+  };
   reader.onload = async function(e) {
     try {
       const res = await callApi('importCaixaBankCsvText', window.STATE.token, e.target.result);
-      showToast(t('importedSummary').replace('{ins}', res.inserted).replace('{dup}', res.duplicates), 'ok');
+      showToast(t('importedSummary').replace('{ins}', res.inserted).replace('{dup}', res.duplicates || 0), 'ok');
       invalidateCaches_(['dashboard']);
       navigate('treasury', true);
     } catch (err) {
@@ -1155,7 +1162,7 @@ function uploadBankCsv(btn) {
       onGasError(err);
     }
   };
-  reader.readAsText(input.files[0], 'UTF-8');
+  reader.readAsText(file, 'UTF-8');
 }
 
 async function syncBankFolder(btn) {
