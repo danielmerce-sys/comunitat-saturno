@@ -571,57 +571,16 @@ function switchLoginLang(lang) {
   document.getElementById('lbl-login-title').textContent = t('loginTitle');
   document.getElementById('lbl-login-sub').textContent = t('loginSub');
   document.getElementById('lbl-email').textContent = t('email');
-  document.getElementById('lbl-pin').textContent = window._otpRequested ? t('otpCodeLabel') : t('passwordLabel');
+  document.getElementById('lbl-pin').textContent = window._otpRequested ? t('otpCodeLabel') : t('pin');
   document.getElementById('btn-login').textContent = t('loginBtn');
   document.getElementById('btn-send-code').textContent = window._otpRequested ? t('resendCodeBtn') : t('sendCodeBtn');
-  const passModeBtn = document.getElementById('btn-toggle-pass-mode');
-  if (passModeBtn) passModeBtn.textContent = t('enterWithPasswordBtn');
   const hint = document.getElementById('lbl-login-hint');
   if (hint) hint.textContent = t('loginHint');
-}
-
-function showLoginSecretField_(isOtp) {
-  const wrap = document.getElementById('login-secret-wrap');
-  const pinInp = document.getElementById('login-pin');
-  const lbl = document.getElementById('lbl-pin');
-  const btnLogin = document.getElementById('btn-login');
-  const btnSend = document.getElementById('btn-send-code');
-  const btnPassMode = document.getElementById('btn-toggle-pass-mode');
-  if (wrap) wrap.classList.remove('hidden');
-  if (btnLogin) btnLogin.classList.remove('hidden');
-  if (lbl) lbl.textContent = isOtp ? t('otpCodeLabel') : t('passwordLabel');
-  if (pinInp) {
-    pinInp.required = true;
-    pinInp.setAttribute('autocomplete', isOtp ? 'one-time-code' : 'current-password');
-    pinInp.setAttribute('inputmode', isOtp ? 'numeric' : 'text');
-    pinInp.placeholder = isOtp ? '123456' : '••••••••••';
-    pinInp.focus();
-  }
-  if (isOtp) {
-    if (btnSend) {
-      btnSend.classList.remove('btn-primary');
-      btnSend.textContent = t('resendCodeBtn');
-    }
-    if (btnPassMode) btnPassMode.classList.remove('hidden');
-  } else {
-    if (btnPassMode) btnPassMode.classList.add('hidden');
-    if (btnSend) {
-      btnSend.classList.remove('btn-primary');
-      btnSend.textContent = t('sendCodeBtn');
-    }
-  }
-}
-
-function toggleLoginPasswordMode() {
-  window._otpRequested = false;
-  showLoginSecretField_(false);
 }
 
 function setLoginBusy(busy) {
   document.getElementById('btn-login').disabled = busy;
   document.getElementById('btn-send-code').disabled = busy;
-  const passModeBtn = document.getElementById('btn-toggle-pass-mode');
-  if (passModeBtn) passModeBtn.disabled = busy;
 }
 
 async function doRequestCode() {
@@ -641,7 +600,17 @@ async function doRequestCode() {
     window._otpRequested = true;
     msg.style.color = 'var(--success)';
     msg.textContent = t('codeSent');
-    showLoginSecretField_(true);
+    const lbl = document.getElementById('lbl-pin');
+    if (lbl) lbl.textContent = t('otpCodeLabel');
+    const btnSend = document.getElementById('btn-send-code');
+    if (btnSend) btnSend.textContent = t('resendCodeBtn');
+    const pinInp = document.getElementById('login-pin');
+    if (pinInp) {
+      pinInp.setAttribute('autocomplete', 'one-time-code');
+      pinInp.setAttribute('inputmode', 'numeric');
+      pinInp.placeholder = '123456';
+      pinInp.focus();
+    }
   } catch (err) {
     msg.style.color = 'var(--danger)';
     msg.textContent = tErr(err.message);
@@ -693,22 +662,18 @@ function doLogout(reasonMsg) {
   closeModal();
   document.getElementById('app-view').classList.add('hidden');
   document.getElementById('login-view').classList.remove('hidden');
+  const lbl = document.getElementById('lbl-pin');
+  if (lbl) lbl.textContent = t('pin');
   const pinInp = document.getElementById('login-pin');
   if (pinInp) {
     pinInp.value = '';
-    pinInp.required = false;
+    pinInp.required = true;
+    pinInp.setAttribute('autocomplete', 'current-password');
+    pinInp.setAttribute('inputmode', 'text');
+    pinInp.placeholder = '••••••••••';
   }
-  const secretWrap = document.getElementById('login-secret-wrap');
-  if (secretWrap) secretWrap.classList.add('hidden');
-  const btnLogin = document.getElementById('btn-login');
-  if (btnLogin) btnLogin.classList.add('hidden');
   const btnSend = document.getElementById('btn-send-code');
-  if (btnSend) {
-    btnSend.classList.add('btn-primary');
-    btnSend.textContent = t('sendCodeBtn');
-  }
-  const btnPassMode = document.getElementById('btn-toggle-pass-mode');
-  if (btnPassMode) btnPassMode.classList.remove('hidden');
+  if (btnSend) btnSend.textContent = t('sendCodeBtn');
   const msg = document.getElementById('login-msg');
   if (msg) {
     msg.style.color = reasonMsg ? 'var(--warning)' : 'var(--muted)';
