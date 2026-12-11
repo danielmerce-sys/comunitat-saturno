@@ -8,9 +8,10 @@ async function loadAdmin() {
 }
 
 function renderAdmin_(res) {
+  const sheetBtn = res.sheetUrl ? `<a class="btn btn-primary" href="${escapeHtml(safeUrl_(res.sheetUrl))}" target="_blank" rel="noopener">${icon('external-link')} ${t('openMasterSheet')}</a>` : '';
   document.getElementById('main-content').innerHTML = `
     ${toolbarHtml_(t('navAdmin'))}
-    <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-primary" href="${escapeHtml(safeUrl_(res.sheetUrl))}" target="_blank" rel="noopener">${icon('external-link')} ${t('openMasterSheet')}</a><a class="btn" href="${escapeHtml(safeUrl_(res.driveUrl))}" target="_blank" rel="noopener">${icon('folder')} ${t('openDriveFolder')}</a></div>
+    <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">${sheetBtn}<a class="btn" href="${escapeHtml(safeUrl_(res.driveUrl))}" target="_blank" rel="noopener">${icon('folder')} ${t('openDriveFolder')}</a><button type="button" class="btn btn-primary" id="btn-sync-drive" onclick="syncDriveNow()">${icon('refresh-cw')} ${t('syncDriveNow')}</button></div>
     <div class="card"><h3 style="margin-top:0;">${t('ownersDirectory')}</h3><div class="table-wrap"><table class="mobile-cards"><thead><tr><th>${t('colFlat')}</th><th>${t('name')}</th><th>${t('email')}</th><th>${t('phone')}</th><th>${escapeHtml(t('residentCol'))}</th><th>${t('colRole')}</th><th>PIN</th><th>${t('activeUserLabel')}</th><th>${t('colActions')}</th></tr></thead><tbody>
     ${res.owners.map(o => {
       const isAct = String(o.actiu || 'Sí').toLowerCase() !== 'no';
@@ -110,6 +111,25 @@ async function submitEditOwner(rowNumber) {
   }
 }
 
+async function syncDriveNow() {
+  const btn = document.getElementById('btn-sync-drive');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveRunning')}`;
+  }
+  try {
+    await callApi('syncDriveAll');
+    showToast(t('syncDriveOk'), 'ok');
+  } catch (err) {
+    showToast(tErr(err.message), 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveNow')}`;
+    }
+  }
+}
+
 async function changeRole(rowNumber, rol, pis) {
   try {
     await callApi('saveAdminOwner', window.STATE.token, { rowNumber, pis, rol });
@@ -149,5 +169,24 @@ async function submitResetPin(rowNumber) {
   } catch (err) {
     setModalBusy(false);
     showModalError(tErr(err.message));
+  }
+}
+
+async function syncDriveNow() {
+  const btn = document.getElementById('btn-sync-drive');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveRunning')}`;
+  }
+  try {
+    await callApi('syncDriveAll');
+    showToast(t('syncDriveOk'), 'ok');
+  } catch (err) {
+    showToast(tErr(err.message), 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${icon('refresh-cw')} ${t('syncDriveNow')}`;
+    }
   }
 }

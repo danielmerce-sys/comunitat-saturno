@@ -1021,6 +1021,7 @@ const SUPABASE_ACTIONS = {
     return {
       ok: true,
       isBoard: prof.isBoard,
+      driveUrl: 'https://drive.google.com/drive/folders/1aNbIq5J6AhPfRn5BVHL7ybrXSU9m5heF',
       owners: (data || []).map(o => ({
         rowNumber: o.id,
         pis: o.pis,
@@ -1052,11 +1053,88 @@ const SUPABASE_ACTIONS = {
     const { error } = await getSupabase().from('propietaris').update(update).eq('pis', payload.pis);
     if (error) throw new Error(error.message);
     return { ok: true };
+  },
+
+  async syncDriveAll() {
+    const prof = await getCurrentSessionProfile();
+    if (!prof.isBoard) throw new Error('FORBIDDEN');
+    return await triggerDriveSync(['all'], { background: false });
   }
 };
+
+const ACTION_DRIVE_SCOPES = {
+  setUserLanguage: ['propietaris'],
+  updateMyProfile: ['propietaris'],
+  saveMyResident: ['propietaris'],
+  saveAdminOwner: ['propietaris'],
+  updateQuotaCell: ['tresoreria'],
+  updateQuotaColumnBatch: ['tresoreria'],
+  importCaixaBankCsvText: ['tresoreria'],
+  updateBankMovement: ['tresoreria'],
+  saveDerrama: ['tresoreria'],
+  deleteDerrama: ['tresoreria'],
+  updateDerramaPayment: ['tresoreria'],
+  updateDerramaPaymentsBatch: ['tresoreria'],
+  saveMeeting: ['reunions'],
+  saveMeetingPoint: ['reunions'],
+  deleteMeetingPoint: ['reunions'],
+  updatePointDecisionsBatch: ['reunions'],
+  generateConvocatoriaFromMeeting: ['reunions'],
+  transferConvocatoriaToActa: ['reunions'],
+  approveActa: ['reunions'],
+  updatePointExecution: ['reunions'],
+  deleteMeeting: ['reunions'],
+  saveMeetingsOrder: ['reunions'],
+  savePendingTopic: ['obres'],
+  deletePendingTopic: ['obres'],
+  saveWorkItem: ['obres'],
+  deleteWorkItem: ['obres'],
+  createWorkFromPoint: ['obres'],
+  updateServiceConfigRow: ['serveis'],
+  saveProviderRow: ['serveis'],
+  saveServicesOrder: ['serveis'],
+  saveServicesDashboard: ['serveis']
+};
+
+async function triggerDriveSync(scopes, opts = {}) {
+  const isBackground = opts.background !== false;
+  const run = async () => {
+    const sb = getSupabase();
+    const { data } = await sb.auth.getSession();
+    const accessToken = data && data.session && data.session.access_token;
+    if (!accessToken) return { ok: false, skipped: true };
+
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/sync-drive`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ scopes })
+    });
+    const payload = await res.json().catch(() => ({ ok: false }));
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || `DRIVE_SYNC_${res.status}`);
+    }
+    return payload;
+  };
+
+  if (isBackground) {
+    run().catch(err => console.warn('[DriveSync]', err));
+    return { ok: true, queued: true };
+  }
+  return await run();
+}
 
 window.callSupabaseApi = async function (action, ...args) {
   const fn = SUPABASE_ACTIONS[action];
   if (!fn) throw new Error(`UNKNOWN_ACTION: ${action}`);
-  return await fn(...args);
+  const result = await fn(...args);
+  const scopes = ACTION_DRIVE_SCOPES[action];
+  if (scopes && result && result.ok !== false) {
+    triggerDriveSync(scopes);
+  }
+  return result;
 };
