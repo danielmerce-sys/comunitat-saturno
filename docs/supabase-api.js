@@ -269,10 +269,15 @@ const SUPABASE_ACTIONS = {
     const openTopics = (temas || []).filter(t => t.estat === 'Obert');
     const latestReu = (reuns || [])[0] || null;
 
+    const pendingReview = (movs || []).filter(m => String(m.estat_conciliacio || '').toLowerCase().includes('pendent')).length;
+
     return {
       ok: true,
       community: cfg.community_info || { name: 'Comunitat Saturno' },
       bank: {
+        saldo: latestSaldo,
+        lastDate: (movs && movs[0]) ? movs[0].data : '',
+        pendingReview,
         balance: latestSaldo,
         lastUpdate: (movs && movs[0]) ? movs[0].data : '',
         latestMovements: (movs || []).slice(0, 5).map(m => ({ idHash: m.id_hash, data: m.data, concepte: m.concepte, import: Number(m.import), saldo: Number(m.saldo), categoria: m.categoria }))
@@ -431,15 +436,31 @@ const SUPABASE_ACTIONS = {
         if (cell && cell.import_eur != null) total += Number(cell.import_eur);
         months.push({ colIndex: m + 3, val });
       }
+      const qStats = computeQuartersStatus(months);
       return {
         rowNumber: idx + 1,
         pis: o.pis,
         nom: `${o.nom} ${o.cognoms}`.trim(),
         months,
         total,
-        quarters: computeQuartersStatus(months)
+        quarters: qStats.quarters,
+        paidCount: qStats.paidCount,
+        unpaidToDate: qStats.unpaidToDate
       };
     });
+
+    let totalCollected = 0; let paidFlats = 0; let pendingQuotas = 0;
+    quotas.forEach(q => {
+      totalCollected += Number(q.total) || 0;
+      if (q.paidCount === 4) paidFlats++;
+      pendingQuotas += (4 - q.paidCount);
+    });
+    const quotasSummary = {
+      totalCollected: Math.round(totalCollected * 100) / 100,
+      paidFlats,
+      totalFlats: quotas.length,
+      pendingQuotas
+    };
 
     const pagByDer = {};
     (derPags || []).forEach(p => {
@@ -457,9 +478,17 @@ const SUPABASE_ACTIONS = {
       });
     });
 
+    const pendingReview = (movs || []).filter(m => String(m.estat_conciliacio || '').toLowerCase().includes('pendent')).length;
+    const latestMov = (movs && movs[0]) ? movs[0] : null;
+
     return {
       ok: true,
       isBoard: prof.isBoard,
+      bank: {
+        saldo: latestMov ? Number(latestMov.saldo) || 0 : 0,
+        lastDate: latestMov ? latestMov.data : '',
+        pendingReview
+      },
       quotaYear: yr,
       yearSuffix: yr,
       availableQuotaYears: availableYears,
@@ -476,6 +505,9 @@ const SUPABASE_ACTIONS = {
         referencia: m.referencia_pis_factura || ''
       })),
       quotas,
+      quotasSummary,
+      bancoFiles: [],
+      taxesFiles: [],
       derrames: (ders || []).map(d => ({
         idDerrama: d.id_derrama,
         titol: d.titol,
