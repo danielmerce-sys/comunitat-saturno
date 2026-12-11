@@ -1,3 +1,58 @@
+const SERVICE_ICONS = [
+  '🧹', '🛡️', '⚡', '💧', '🛗', '🧯', '📡', '🌿',
+  '🔥', '🔑', '📹', '🪲', '🏊', '🧱', '🪟', '📋',
+  '♻️', '🔍', '☀️', '🌐', '🚿', '🚪', '🏗️', '🧰',
+  '📦', '🚗', '🔔', '📞', '💡', '🔧'
+];
+
+function autoServiceIcon_(s) {
+  const v = String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/^(neteja|limpieza)\b/.test(v)) return '🧹';
+  if (/^(asseguranca|seguro)\b/.test(v)) return '🛡️';
+  if (/llum|electr|ilumin|bombill/.test(v)) return '⚡';
+  if (/aigua|agua|fontan|sanej|desgu|canal/.test(v)) return '💧';
+  if (/ascens|elevador/.test(v)) return '🛗';
+  if (/extint|incendi|\bfoc\b|fuego/.test(v)) return '🧯';
+  if (/antena|porter|telefon|telecom|interfon/.test(v)) return '📡';
+  if (/jard|poda|arbr|plant/.test(v)) return '🌿';
+  if (/\bgas\b|caldera|calefac|climat|aire/.test(v)) return '🔥';
+  if (/serrall|cerraj|clau|llave|porta|puerta|garatge|garaje|parking/.test(v)) return '🔑';
+  if (/camer|camar|seguretat|seguridad|alarma|videovigil/.test(v)) return '📹';
+  if (/plag|fumig|desrat|desinsect/.test(v)) return '🪲';
+  if (/piscin/.test(v)) return '🏊';
+  if (/pintur|facana|fachada|palet|albanil|obra|teulad|tejad|impermeab/.test(v)) return '🧱';
+  if (/vidr|cristal|finestr|ventana/.test(v)) return '🪟';
+  if (/admin|gestor|advocat|abogad|comptab|contab/.test(v)) return '📋';
+  if (/resid|escombr|basur|contenid|contened|recicl/.test(v)) return '♻️';
+  if (/\bite\b|inspecc|certific|arquitect|cata|aluminos/.test(v)) return '🔍';
+  if (/solar|fotovolta|plaques|placas/.test(v)) return '☀️';
+  if (/fibra|internet|wifi|router/.test(v)) return '🌐';
+  return '🔧';
+}
+
+function buildIconPickerHtml_(inputId, currentIcon) {
+  const cur = String(currentIcon || '').trim();
+  return `
+    <input type="hidden" id="${escapeHtml(inputId)}" value="${escapeHtml(cur)}">
+    <div class="icon-picker-grid" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px;">
+      <button type="button" class="btn btn-sm ${cur === '' ? 'btn-primary' : ''}" data-icon-val="" onclick="selectServiceIconOption_('${escapeHtml(inputId)}', this)">${escapeHtml(t('iconAuto'))}</button>
+      ${SERVICE_ICONS.map(ic => `<button type="button" class="btn btn-sm ${cur === ic ? 'btn-primary' : ''}" data-icon-val="${ic}" onclick="selectServiceIconOption_('${escapeHtml(inputId)}', this)" style="font-size:16px;min-width:36px;padding:4px 8px;">${ic}</button>`).join('')}
+    </div>`;
+}
+
+function selectServiceIconOption_(inputId, btn) {
+  const input = document.getElementById(inputId);
+  if (!input || !btn) return;
+  const val = btn.getAttribute('data-icon-val') || '';
+  input.value = val;
+  const grid = btn.parentElement;
+  if (grid) {
+    grid.querySelectorAll('button[data-icon-val]').forEach(b => {
+      b.classList.toggle('btn-primary', b === btn);
+    });
+  }
+}
+
 registerActions({
   'service-edit': (el) => modalEditService(el.dataset.row ? Number(el.dataset.row) : null, el.dataset.sec || undefined),
   'service-submit-edit': (el) => submitServiceEdit(el.dataset.row ? Number(el.dataset.row) : null, el.dataset.origSec, el.dataset.origClau),
@@ -56,7 +111,7 @@ function renderServices_(res) {
   const allItems = (res.configItems || []).slice();
 
   const renderConfigList = (sec) => {
-    const items = allItems.filter(c => c.seccio === sec);
+    const items = allItems.filter(c => c.seccio === sec && c.clau !== 'Icona');
     if (savedOrder.length > 0) {
       items.sort((a, b) => {
         const ia = savedOrder.indexOf(`field:${sec}:${a.clau}`);
@@ -88,16 +143,8 @@ function renderServices_(res) {
   };
 
   const secIcon = (s) => {
-    const v = String(s || '').toLowerCase();
-    if (/^(neteja|limpieza)\b/.test(v)) return '🧹';
-    if (/^(asseguran[cç]a|seguro)\b/.test(v)) return '🛡️';
-    if (v.includes('llum') || v.includes('electr')) return '⚡';
-    if (v.includes('aigua') || v.includes('agua') || v.includes('fontan')) return '💧';
-    if (v.includes('ascens')) return '🛗';
-    if (v.includes('extint') || v.includes('incendi')) return '🧯';
-    if (v.includes('antena') || v.includes('porter') || v.includes('telecom')) return '📡';
-    if (v.includes('jard')) return '🌿';
-    return '🔧';
+    const custom = allItems.find(c => c.seccio === s && c.clau === 'Icona' && String(c.valor || '').trim());
+    return custom ? String(custom.valor).trim() : autoServiceIcon_(s);
   };
   const secTitle = (s) => {
     if (s === 'Neteja') return t('cleaningTitle');
@@ -132,6 +179,7 @@ function renderServices_(res) {
           </label>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-sm" data-sec="${escapeHtml(sec)}" onclick="modalEditServiceIcon(this.dataset.sec)">${secIcon(sec)} ${escapeHtml(t('changeIcon'))}</button>
           <button type="button" class="btn btn-sm" data-sec="${escapeHtml(sec)}" onclick="modalEditService(null, this.dataset.sec)">${icon('plus')} ${t('addField')}</button>
           <button type="button" class="btn btn-sm btn-icon" data-sec="${escapeHtml(sec)}" onclick="deleteServiceSection(this.dataset.sec)" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button>
         </div>
@@ -385,10 +433,46 @@ function deleteServiceField(rowNumber, origSeccio, origClau) {
   });
 }
 
+function modalEditServiceIcon(sec) {
+  const srv = window.STATE.cache.services || {};
+  const item = (srv.configItems || []).find(c => c.seccio === sec && c.clau === 'Icona');
+  const cur = item ? String(item.valor || '').trim() : '';
+  openModal(`${escapeHtml(t('changeIcon'))} — ${escapeHtml(sec)}`, `
+    <form onsubmit="event.preventDefault(); submitServiceIcon('${escapeHtml(sec).replace(/'/g, "\\'")}', ${item && item.rowNumber ? Number(item.rowNumber) : 'null'});">
+      <label>${escapeHtml(t('iconLabel'))}</label>
+      ${buildIconPickerHtml_('m-srv-icon', cur)}
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </div>
+    </form>`);
+}
+
+async function submitServiceIcon(sec, rowNumber) {
+  const chosen = document.getElementById('m-srv-icon').value.trim();
+  setModalBusy(true);
+  try {
+    if (chosen) {
+      await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, chosen, '', sec, 'Icona', false, rowNumber ? sec : '', rowNumber ? 'Icona' : '');
+    } else if (rowNumber) {
+      await callApi('updateServiceConfigRow', window.STATE.token, rowNumber, '', '', '', '', true, sec, 'Icona');
+    }
+    closeModal();
+    invalidateCaches_(['dashboard']);
+    showToast(t('savedOk'), 'ok');
+    navigate('services', true);
+  } catch (err) {
+    setModalBusy(false);
+    showModalError(tErr(err.message));
+  }
+}
+
 function modalEditProvider() {
   openModal(t('newProvider'), `
     <form onsubmit="event.preventDefault(); submitProviderEdit();">
       <label for="m-prv-servei">${t('colService')}</label><input id="m-prv-servei" required>
+      <label>${escapeHtml(t('iconLabel'))}</label>
+      ${buildIconPickerHtml_('m-prv-icon', '')}
       <label for="m-prv-nom">${t('colCompany')}</label><input id="m-prv-nom" required>
       <label for="m-prv-tel">${t('phone')}</label><input id="m-prv-tel" type="tel">
       <label for="m-prv-notes">${t('colNotes')}</label><input id="m-prv-notes">
@@ -402,6 +486,7 @@ function modalEditProvider() {
 async function submitProviderEdit() {
   const data = {
     servei: document.getElementById('m-prv-servei').value.trim(),
+    icon: document.getElementById('m-prv-icon').value.trim(),
     nom: document.getElementById('m-prv-nom').value.trim(),
     telefon: document.getElementById('m-prv-tel').value.trim(),
     notes: document.getElementById('m-prv-notes').value.trim()

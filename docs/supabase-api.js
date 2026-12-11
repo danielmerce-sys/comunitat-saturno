@@ -1902,6 +1902,7 @@ const SUPABASE_ACTIONS = {
       return { ok: true };
     }
     const servei = String((data && (data.servei || data.seccio)) || '').trim();
+    const iconVal = String((data && data.icon) || '').trim();
     const nom = String((data && data.nom) || '').trim();
     const telefon = String((data && data.telefon) || '').trim();
     const notes = String((data && data.notes) || '').trim();
@@ -1914,6 +1915,7 @@ const SUPABASE_ACTIONS = {
     let nextOrdre = (maxRow && maxRow[0] && Number.isFinite(Number(maxRow[0].ordre))) ? Number(maxRow[0].ordre) + 1 : 1;
 
     const rows = [{ seccio: servei, clau: 'Empresa_Persona', valor: nom, notes: '', ordre: nextOrdre++ }];
+    if (iconVal) rows.push({ seccio: servei, clau: 'Icona', valor: iconVal, notes: '', ordre: nextOrdre++ });
     if (telefon) rows.push({ seccio: servei, clau: 'Telefon', valor: telefon, notes: '', ordre: nextOrdre++ });
     if (notes) rows.push({ seccio: servei, clau: 'Notes', valor: notes, notes: '', ordre: nextOrdre++ });
 

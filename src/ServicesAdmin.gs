@@ -238,12 +238,14 @@ function saveProviderRow(token, data) {
     }
 
     const servei = String((data && data.servei) || '').trim();
+    const iconVal = String((data && data.icon) || '').trim();
     const nom = String((data && data.nom) || '').trim();
     const telefon = String((data && data.telefon) || '').trim();
     const notes = String((data && data.notes) || '').trim();
     if (!servei) throw new Error('Falta el nom del servei.');
 
     const rows = [[servei, 'Empresa_Persona', nom, '']];
+    if (iconVal) rows.push([servei, 'Icona', iconVal, '']);
     if (telefon) rows.push([servei, 'Telefon', telefon, '']);
     if (notes) rows.push([servei, 'Notes', notes, '']);
     sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
