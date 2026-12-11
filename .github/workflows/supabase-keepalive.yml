@@ -12,9 +12,7 @@ jobs:
       - name: Ping Supabase project to prevent free-tier inactivity pause
         run: |
           status=$(curl -s -o /dev/null -w "%{http_code}" \
-            -X POST "https://iapyvnmtuozorceouiyf.supabase.co/rest/v1/rpc/check_allowed_email" \
-            -H "apikey: sb_publishable_JB6ZCzeeThGpr2MXBw82jw_9QxRVidZ" \
-            -H "Content-Type: application/json" \
-            -d '{"target_email":"keepalive@example.com"}')
+            "https://iapyvnmtuozorceouiyf.supabase.co/auth/v1/health" \
+            -H "apikey: sb_publishable_JB6ZCzeeThGpr2MXBw82jw_9QxRVidZ")
           echo "HTTP status: $status"
           test "$status" -eq 200

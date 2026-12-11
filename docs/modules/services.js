@@ -1,3 +1,10 @@
+registerActions({
+  'service-edit': (el) => modalEditService(el.dataset.row ? Number(el.dataset.row) : null, el.dataset.sec || undefined),
+  'service-delete-provider': (el) => deleteProvider(Number(el.dataset.id)),
+  'service-submit-edit': (el) => submitServiceEdit(el.dataset.row ? Number(el.dataset.row) : null, el.dataset.origSec, el.dataset.origClau),
+  'service-delete-field': (el) => deleteServiceField(Number(el.dataset.row), el.dataset.origSec, el.dataset.origClau)
+});
+
 async function loadServices() {
   try {
     const res = await callApi('getServicesData', window.STATE.token);
@@ -65,8 +72,8 @@ function renderServices_(res) {
       const fKey = `field:${sec}:${c.clau}`;
       const rowHandle = res.isBoard ? `<span class="md-drag-handle md-field-drag-handle" title="Arrossegar / Arrastrar">⋮⋮</span>` : '';
       const editBtn = c.rowNumber
-        ? `<button type="button" class="btn btn-sm btn-icon" onclick="modalEditService(${c.rowNumber})" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>`
-        : `<button type="button" class="btn btn-sm btn-icon" data-sec="${escapeHtml(sec)}" onclick="modalEditService(null, this.dataset.sec)" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>`;
+        ? `<button type="button" class="btn btn-sm btn-icon" data-action="service-edit" data-row="${Number(c.rowNumber)}" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>`
+        : `<button type="button" class="btn btn-sm btn-icon" data-action="service-edit" data-sec="${escapeHtml(sec)}" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>`;
       return `
       <tr data-field-key="${escapeHtml(fKey)}" ${res.isBoard ? 'draggable="true"' : ''}>
         <td data-label="${escapeHtml(t('colTitle'))}" style="font-weight:600;width:34%;">${rowHandle}${escapeHtml(labelMap[c.clau] || c.clau)}</td>
@@ -174,7 +181,7 @@ function renderServices_(res) {
               <td data-label="${escapeHtml(t('colCompany'))}">${escapeHtml(p.nom)}</td>
               <td data-label="${escapeHtml(t('phone'))}">${linkifyPhonesHtml_(p.telefon, true) || '—'}</td>
               <td data-label="${escapeHtml(t('colNotes'))}" style="font-size:12px;color:var(--muted);">${linkifyPhonesHtml_(p.notes, false) || '—'}</td>
-              ${res.isBoard ? `<td data-label=""><button type="button" class="btn btn-sm btn-icon" onclick="deleteProvider(${p.id})" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}
+              ${res.isBoard ? `<td data-label=""><button type="button" class="btn btn-sm btn-icon" data-action="service-delete-provider" data-id="${escapeHtml(p.id)}" aria-label="${escapeHtml(t('deleteBtn'))}">${icon('trash')}</button></td>` : ''}
             </tr>`).join('')}
           </tbody>
         </table>
@@ -342,7 +349,7 @@ function modalEditService(rowNumber, defaultSec) {
   const secLabel = (s) => s === 'Neteja' ? t('cleaningTitle') : (s === 'Assegurança' ? t('insuranceTitle') : s);
 
   openModal(title, `
-    <form data-orig-sec="${escapeHtml(item ? item.seccio : '')}" data-orig-clau="${escapeHtml(item ? item.clau : '')}" onsubmit="event.preventDefault(); submitServiceEdit(${item ? item.rowNumber : 'null'}, this.dataset.origSec, this.dataset.origClau);">
+    <form data-action="service-submit-edit" data-row="${item ? Number(item.rowNumber) : ''}" data-orig-sec="${escapeHtml(item ? item.seccio : '')}" data-orig-clau="${escapeHtml(item ? item.clau : '')}">
       <label for="m-srv-sec">${t('sectionLabel')}</label>
       <select id="m-srv-sec">
         ${allSecs.map(s => `<option value="${escapeHtml(s)}" ${seccio === s ? 'selected' : ''}>${escapeHtml(secLabel(s))}</option>`).join('')}
@@ -351,7 +358,7 @@ function modalEditService(rowNumber, defaultSec) {
       <label for="m-srv-val">${t('valueLabel')}</label><input id="m-srv-val" value="${escapeHtml(valor)}">
       <label for="m-srv-not">${t('colNotes')}</label><input id="m-srv-not" value="${escapeHtml(notes)}">
       <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
-        ${item ? `<button type="button" class="btn btn-sm btn-tonal-danger" data-orig-sec="${escapeHtml(item.seccio)}" data-orig-clau="${escapeHtml(item.clau)}" onclick="deleteServiceField(${item.rowNumber}, this.dataset.origSec, this.dataset.origClau)">${t('deleteBtn')}</button>` : '<span></span>'}
+        ${item ? `<button type="button" class="btn btn-sm btn-tonal-danger" data-action="service-delete-field" data-row="${Number(item.rowNumber)}" data-orig-sec="${escapeHtml(item.seccio)}" data-orig-clau="${escapeHtml(item.clau)}">${t('deleteBtn')}</button>` : '<span></span>'}
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn" onclick="closeModal()">${t('cancel')}</button>
           <button type="submit" class="btn btn-primary">${t('save')}</button>

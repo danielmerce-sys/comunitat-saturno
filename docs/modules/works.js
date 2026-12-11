@@ -1,3 +1,8 @@
+registerActions({
+  'work-create-from-point': (el) => runCreateWorkFromPoint(el, el.dataset.id, true),
+  'work-submit': (el) => submitWork(el.dataset.id || '')
+});
+
 async function loadWorks() {
   try {
     const res = await callApi('getWorksData', window.STATE.token);
@@ -61,7 +66,7 @@ function renderWorks_(res) {
                 <div class="point-card-actions">
                   ${linkedIds.length > 0
                     ? `<span class="badge badge-ok">${icon('works')} ${escapeHtml(linkedWork ? `${linkedWork.titol} (${tVal(linkedWork.estat)})` : linkedIds.join(', '))}</span>`
-                    : (res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" onclick="runCreateWorkFromPoint(this, '${escapeHtml(pt.idPunt)}', true)">${icon('plus')} ${escapeHtml(t('registerAsWorkBtn'))}</button>` : `<span class="badge">${escapeHtml(t('pendingLabel'))}</span>`)}
+                    : (res.isBoard ? `<button type="button" class="btn btn-sm btn-primary" data-action="work-create-from-point" data-id="${escapeHtml(pt.idPunt)}">${icon('plus')} ${escapeHtml(t('registerAsWorkBtn'))}</button>` : `<span class="badge">${escapeHtml(t('pendingLabel'))}</span>`)}
                 </div>
               </div>`;
           }).join('')}
@@ -93,7 +98,7 @@ function renderWorks_(res) {
           const label = `${formatShortDate_(lp.data) || lp.idReunio} · #${lp.ordre} (${tVal(lp.decisio)})`;
           return lp.docActaUrl
             ? `<a href="${escapeHtml(safeUrl_(lp.docActaUrl))}" target="_blank" rel="noopener" class="badge badge-info" style="text-decoration:none;" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</a>`
-            : `<button type="button" class="badge badge-info" style="border:none;cursor:pointer;" onclick="focusMeeting('${escapeHtml(lp.idReunio)}')" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</button>`;
+            : `<button type="button" class="badge badge-info" style="border:none;cursor:pointer;" data-action="focus-meeting" data-id="${escapeHtml(lp.idReunio)}" title="${escapeHtml(lp.titol)}">${icon('meetings')} ${escapeHtml(label)}</button>`;
         }).join('')}</div>` : '';
         const bankHtml = w.linkedBankTotal > 0 ? `<div style="color:var(--success);font-size:12px;">${escapeHtml(t('bankPaidLabel'))}: ${escapeHtml(formatEur(w.linkedBankTotal))}</div>` : '';
         const isFocused = window._focusWorkId && window._focusWorkId === w.id;
@@ -131,7 +136,7 @@ function modalWorkForm_(w) {
   const isEdit = Boolean(w);
   const hasLinkedPoints = Boolean(w && w.linkedPoints && w.linkedPoints.length > 0);
   openModal(isEdit ? t('editField') : t('newWork'), `
-    <form onsubmit="event.preventDefault(); submitWork('${isEdit ? escapeHtml(w.id || w.rowNumber) : ''}');">
+    <form data-action="work-submit" data-id="${isEdit ? escapeHtml(w.id || w.rowNumber) : ''}">
       <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px;">
         <div><label for="m-wk-any">${t('colYear')}</label><input id="m-wk-any" value="${escapeHtml(w ? w.any : String(new Date().getFullYear()))}" required></div>
         <div><label for="m-wk-est">${t('colStatus')}</label><select id="m-wk-est">

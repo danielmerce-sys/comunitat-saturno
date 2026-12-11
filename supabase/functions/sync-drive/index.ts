@@ -1,11 +1,24 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const ALLOWED_ORIGINS = new Set([
+  "https://danielmerce-sys.github.io",
+]);
+
+function getCorsHeaders(req?: Request): Record<string, string> {
+  const origin = req?.headers.get("origin") || "";
+  const isLocal = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const allowOrigin = ALLOWED_ORIGINS.has(origin) || isLocal ? origin : "https://danielmerce-sys.github.io";
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ALLOWED_UPLOAD_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
 
 const DRIVE_FOLDERS = {
   PROPIETARIS: "1kXhnyafqe_sauNzORr_-roPz3cr_WObO",
@@ -34,10 +47,10 @@ type SyncScope = "propietaris" | "tresoreria" | "reunions" | "obres" | "serveis"
 type SyncedFile = { id: string; name: string; updated: boolean };
 type DriveDocItem = { id: string; name: string; url: string; updated: string; mimeType: string };
 
-function jsonRes(body: unknown, status = 200): Response {
+function jsonRes(body: unknown, status = 200, req?: Request): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+    headers: { ...getCorsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
@@ -66,6 +79,17 @@ function toCsv(headers: string[], rows: Record<string, unknown>[], keys: string[
     lines.push(keys.map((k) => escapeCsvCell(row[k])).join(";"));
   }
   return "\uFEFF" + lines.join("\r\n");
+}
+
+let _cachedGoogleToken: { value: string; expiresAt: number } | null = null;
+
+async function getGoogleAccessTokenCached(): Promise<string> {
+  if (_cachedGoogleToken && _cachedGoogleToken.expiresAt > Date.now() + 60_000) {
+    return _cachedGoogleToken.value;
+  }
+  const value = await getGoogleAccessToken();
+  _cachedGoogleToken = { value, expiresAt: Date.now() + 55 * 60_000 };
+  return value;
 }
 
 async function getGoogleAccessToken(): Promise<string> {
@@ -401,10 +425,10 @@ async function queryTableChecked<T>(queryPromise: Promise<{ data: T[] | null; er
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: CORS_HEADERS });
+    return new Response("ok", { headers: getCorsHeaders(req) });
   }
   if (req.method !== "POST") {
-    return jsonRes({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+    return jsonRes({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, req);
   }
 
   try {
@@ -453,7 +477,7 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({}));
 
     if (body.action === "list") {
-      const accessToken = await getGoogleAccessToken();
+      const accessToken = await getGoogleAccessTokenCached();
       const { data: cfgRow, error: cfgErr } = await admin
         .from("comunitat_config")
         .select("value")
@@ -466,17 +490,26 @@ Deno.serve(async (req: Request) => {
         listDriveFolder(accessToken, folders.COMUNICATS || ""),
         listDriveFolder(accessToken, folders.REGLAMENT || ""),
       ]);
-      return jsonRes({ ok: true, convFiles, comunicats, reglamentFiles });
+      return jsonRes({ ok: true, convFiles, comunicats, reglamentFiles }, 200, req);
     }
 
     if (body.action === "upload_attachment") {
-      const fileName = String(body.fileName || "").trim();
+      const rawFileName = String(body.fileName || "").trim();
       const base64Data = String(body.base64Data || "");
-      const mimeType = String(body.mimeType || "application/octet-stream");
-      if (!fileName || !base64Data) {
-        return jsonRes({ ok: false, error: "MISSING_FILE_DATA" }, 400);
+      const mimeType = String(body.mimeType || "").trim().toLowerCase();
+      if (!rawFileName || !base64Data) {
+        return jsonRes({ ok: false, error: "MISSING_FILE_DATA" }, 400, req);
       }
-      const accessToken = await getGoogleAccessToken();
+      if (!ALLOWED_UPLOAD_MIMES.has(mimeType)) {
+        return jsonRes({ ok: false, error: "MIME_NOT_ALLOWED" }, 415, req);
+      }
+      const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
+      if (Math.floor((cleanBase64.length * 3) / 4) > MAX_UPLOAD_BYTES) {
+        return jsonRes({ ok: false, error: "FILE_TOO_LARGE" }, 413, req);
+      }
+      const pisPrefix = sanitizeFileName(String(memberRecord.pis || "veins"));
+      const safeName = `${pisPrefix}_${Date.now()}_${sanitizeFileName(rawFileName).slice(0, 80)}`;
+      const accessToken = await getGoogleAccessTokenCached();
       const { data: cfgRow } = await admin
         .from("comunitat_config")
         .select("value")
@@ -484,8 +517,8 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
       const folders = (cfgRow?.value || {}) as Record<string, string>;
       const targetFolder = folders.ACTUACIONS_ADJUNT || folders.CONVOCATORIES_ACTES || DRIVE_FOLDERS.REUNIONS_DOCS;
-      const uploaded = await uploadDriveBinary(accessToken, targetFolder, fileName, base64Data, mimeType);
-      return jsonRes({ ok: true, ...uploaded });
+      const uploaded = await uploadDriveBinary(accessToken, targetFolder, safeName, cleanBase64, mimeType);
+      return jsonRes({ ok: true, ...uploaded }, 200, req);
     }
 
     // Només la Junta pot executar sincronitzacions d'escriptura, publicació de reunions i backups a Google Drive
@@ -499,7 +532,7 @@ Deno.serve(async (req: Request) => {
       if (!fileName || !htmlContent) {
         return jsonRes({ ok: false, error: "MISSING_DOC_CONTENT" }, 400);
       }
-      const accessToken = await getGoogleAccessToken();
+      const accessToken = await getGoogleAccessTokenCached();
       const { data: cfgRow } = await admin
         .from("comunitat_config")
         .select("value")
@@ -546,7 +579,7 @@ Deno.serve(async (req: Request) => {
     }
     const syncAll = scopes.has("all");
 
-    const accessToken = await getGoogleAccessToken();
+    const accessToken = await getGoogleAccessTokenCached();
     const tasks: Array<Promise<SyncedFile[]>> = [];
 
     if (syncAll || scopes.has("propietaris")) {

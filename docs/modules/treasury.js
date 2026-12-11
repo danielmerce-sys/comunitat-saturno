@@ -1,3 +1,22 @@
+registerActions({
+  'tr-month-filter': (el) => toggleTreasuryMonthFilter(Number(el.dataset.month)),
+  'tr-quick-cat': (el) => quickUpdateMovement(el.dataset.id, el.value, null),
+  'tr-quick-conciliar': (el) => quickUpdateMovement(el.dataset.id, null, 'Conciliat'),
+  'tr-review-movement': (el) => modalReviewMovement(el.dataset.id),
+  'tr-batch-quotas': (el) => modalBatchQuotas_(el.dataset.yr),
+  'tr-submit-quota-edit': (el) => submitQuotaEdit_(el.dataset.yr, Number(el.dataset.row), Number(el.dataset.col), el.dataset.pis),
+  'tr-submit-batch-quotas': (el) => submitBatchQuotas_(el.dataset.yr),
+  'tr-batch-derrama': (el) => modalBatchDerrama_(el.dataset.id),
+  'tr-edit-derrama': (el) => modalEditDerrama_(el.dataset.id),
+  'tr-delete-derrama': (el) => deleteDerramaConfirm_(el.dataset.id),
+  'tr-submit-derrama': (el) => submitDerrama_(el.dataset.id || ''),
+  'tr-derrama-per-flat': (el) => onDerramaPerFlatInput_(Number(el.dataset.flats)),
+  'tr-derrama-total': (el) => onDerramaTotalInput_(Number(el.dataset.flats)),
+  'tr-submit-derrama-payment': (el) => submitDerramaPayment_(el.dataset.id, el.dataset.pis),
+  'tr-submit-batch-derrama': (el) => submitBatchDerrama_(el.dataset.id),
+  'tr-submit-review-movement': (el) => submitReviewMovement(el.dataset.id)
+});
+
 async function loadTreasury(yr) {
   try {
     const res = await callApi('getTreasuryData', window.STATE.token, yr);
@@ -194,14 +213,14 @@ function renderTreasury_(res) {
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
         <h3 style="margin:0;">${t('monthlyTrend')} (${selYear === 'ALL' ? t('filterAll') : selYear})</h3>
-        ${monthFilter ? `<button type="button" class="btn btn-sm" onclick="toggleTreasuryMonthFilter(${monthFilter})">✕ ${escapeHtml(monthNames[monthFilter - 1])} · ${escapeHtml(t('clearMonthFilter'))}</button>` : ''}
+        ${monthFilter ? `<button type="button" class="btn btn-sm" data-action="tr-month-filter" data-month="${Number(monthFilter)}">✕ ${escapeHtml(monthNames[monthFilter - 1])} · ${escapeHtml(t('clearMonthFilter'))}</button>` : ''}
       </div>
       <div class="chart-bars">
         ${months.map((m, idx) => {
           const hIn = m.in > 0 ? Math.max(4, Math.round((m.in / maxBar) * 115)) : 2;
           const hOut = m.out > 0 ? Math.max(4, Math.round((m.out / maxBar) * 115)) : 2;
           const isSel = monthFilter === (idx + 1);
-          return `<div class="bar-month ${isSel ? 'is-selected' : ''}" role="button" tabindex="0" onclick="toggleTreasuryMonthFilter(${idx + 1})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTreasuryMonthFilter(${idx + 1});}" title="${monthNames[idx]}: +${formatEur(m.in)} / -${formatEur(m.out)}">
+          return `<div class="bar-month ${isSel ? 'is-selected' : ''}" role="button" tabindex="0" data-action="tr-month-filter" data-month="${idx + 1}" title="${monthNames[idx]}: +${formatEur(m.in)} / -${formatEur(m.out)}">
             <div class="bar-pair">
               <div class="bar-in" style="height:${hIn}px;"></div>
               <div class="bar-out" style="height:${hOut}px;"></div>
@@ -349,10 +368,10 @@ function buildTreasuryMovsTableHtml_(list, isBoard, cats) {
     <tbody>${visible.map(m => {
       const isPend = String(m.estat || '').toLowerCase().includes('pendent');
       const catCell = isBoard
-        ? `<select aria-label="${t('colCategory')}" onchange="quickUpdateMovement('${escapeHtml(m.idHash)}', this.value, null)" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('')}</select>`
+        ? `<select aria-label="${t('colCategory')}" data-change-action="tr-quick-cat" data-id="${escapeHtml(m.idHash)}" style="margin:0;padding:3px 6px;min-height:30px;font-size:12px;min-width:140px;">${cats.map(c => `<option value="${escapeHtml(c)}" ${m.categoria === c ? 'selected' : ''}>${escapeHtml(tVal(c))}</option>`).join('')}</select>`
         : escapeHtml(tVal(m.categoria));
       const actionCell = isBoard
-        ? `<td data-label="" style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm btn-icon" style="background:var(--success-bg);border-color:var(--success);color:var(--success);" onclick="quickUpdateMovement('${escapeHtml(m.idHash)}', null, 'Conciliat')" title="Conciliar" aria-label="Conciliar">${icon('check')}</button>` : ''}<button type="button" class="btn btn-sm btn-icon" onclick="modalReviewMovement('${escapeHtml(m.idHash)}')" aria-label="${t('reviewMovement')}">${icon('edit')}</button></td>`
+        ? `<td data-label="" style="white-space:nowrap;display:flex;gap:4px;">${isPend ? `<button type="button" class="btn btn-sm btn-icon" style="background:var(--success-bg);border-color:var(--success);color:var(--success);" data-action="tr-quick-conciliar" data-id="${escapeHtml(m.idHash)}" title="Conciliar" aria-label="Conciliar">${icon('check')}</button>` : ''}<button type="button" class="btn btn-sm btn-icon" data-action="tr-review-movement" data-id="${escapeHtml(m.idHash)}" aria-label="${t('reviewMovement')}">${icon('edit')}</button></td>`
         : '';
       return `<tr>
         <td data-label="${escapeHtml(t('colDate'))}">${escapeHtml(formatDateShort_(m.data))}</td>
@@ -537,7 +556,7 @@ function renderQuotasTab_(res, subTabsHtml) {
         </select>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        ${res.isBoard && quotas.length > 0 ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalBatchQuotas_('${yr}')">${icon('edit')} ${escapeHtml(t('batchQuotasBtn'))}</button>` : ''}
+        ${res.isBoard && quotas.length > 0 ? `<button type="button" class="btn btn-sm btn-primary" data-action="tr-batch-quotas" data-yr="${escapeHtml(yr)}">${icon('edit')} ${escapeHtml(t('batchQuotasBtn'))}</button>` : ''}
         ${quotas.length > 0 ? `<button type="button" id="btn-toggle-quotas-months" class="btn btn-sm" aria-pressed="${showAll ? 'true' : 'false'}" onclick="toggleQuotasAllMonths_()">${escapeHtml(showAll ? t('showQuarterly') : t('showAllMonths'))}</button>` : ''}
       </div>
     </div>
@@ -556,7 +575,7 @@ function renderQuotasTab_(res, subTabsHtml) {
 
 function modalEditQuota_(yr, rowNumber, colIndex, pis, label, currentVal) {
   openModal(`${t('editQuotaTitle')} · ${pis} (${label})`, `
-    <form onsubmit="event.preventDefault(); submitQuotaEdit_('${escapeHtml(yr)}', ${rowNumber}, ${colIndex}, '${escapeHtml(pis)}');">
+    <form data-action="tr-submit-quota-edit" data-yr="${escapeHtml(yr)}" data-row="${Number(rowNumber)}" data-col="${Number(colIndex)}" data-pis="${escapeHtml(pis)}">
       <label for="m-qt-val">${t('quotaAmountHint')}</label>
       <input id="m-qt-val" value="${escapeHtml(currentVal)}" placeholder="180">
       <div style="display:flex;gap:8px;justify-content:flex-end;">
@@ -592,7 +611,7 @@ function modalBatchQuotas_(yr) {
   const firstDef = qDefs.find(d => d.idx === defaultIdx) || qDefs[0];
 
   openModal(`${t('batchQuotasTitle')} · 20${yr}`, `
-    <form onsubmit="event.preventDefault(); submitBatchQuotas_('${escapeHtml(yr)}');">
+    <form data-action="tr-submit-batch-quotas" data-yr="${escapeHtml(yr)}">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;margin-bottom:12px;">
         <div>
           <label for="m-bq-col">${escapeHtml(t('selectQuarterMonth'))}</label>
@@ -727,7 +746,7 @@ function renderDerramesTab_(res, subTabsHtml) {
         ` : ''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        ${res.isBoard && sel ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalBatchDerrama_('${escapeHtml(sel.idDerrama)}')">${icon('edit')} ${escapeHtml(t('derramaBatchBtn'))}</button>` : ''}
+        ${res.isBoard && sel ? `<button type="button" class="btn btn-sm btn-primary" data-action="tr-batch-derrama" data-id="${escapeHtml(sel.idDerrama)}">${icon('edit')} ${escapeHtml(t('derramaBatchBtn'))}</button>` : ''}
         ${res.isBoard ? `<button type="button" class="btn btn-sm ${sel ? '' : 'btn-primary'}" onclick="modalEditDerrama_()">${icon('plus')} ${escapeHtml(t('newDerrama'))}</button>` : ''}
       </div>
     </div>
@@ -746,8 +765,8 @@ function renderDerramesTab_(res, subTabsHtml) {
           </div>
           ${res.isBoard ? `
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" onclick="modalEditDerrama_('${escapeHtml(sel.idDerrama)}')">${icon('edit')} ${escapeHtml(t('editDerrama'))}</button>
-              <button type="button" class="btn btn-sm" style="color:var(--danger);" onclick="deleteDerramaConfirm_('${escapeHtml(sel.idDerrama)}')">${icon('trash')}</button>
+              <button type="button" class="btn btn-sm" data-action="tr-edit-derrama" data-id="${escapeHtml(sel.idDerrama)}">${icon('edit')} ${escapeHtml(t('editDerrama'))}</button>
+              <button type="button" class="btn btn-sm" style="color:var(--danger);" data-action="tr-delete-derrama" data-id="${escapeHtml(sel.idDerrama)}">${icon('trash')}</button>
             </div>` : ''}
         </div>
       </div>
@@ -809,7 +828,7 @@ function modalEditDerrama_(idDerrama) {
   const curYr = String(new Date().getFullYear());
 
   openModal(der ? t('editDerrama') : t('newDerrama'), `
-    <form onsubmit="event.preventDefault(); submitDerrama_('${escapeHtml(idDerrama || '')}');">
+    <form data-action="tr-submit-derrama" data-id="${escapeHtml(idDerrama || '')}">
       <label for="m-der-titol">${t('colTitle')}</label>
       <input id="m-der-titol" required value="${escapeHtml(der ? der.titol : '')}" placeholder="Derrama Juliol 2026">
       <label for="m-der-desc">${t('description') || 'Descripció'}</label>
@@ -817,11 +836,11 @@ function modalEditDerrama_(idDerrama) {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <div>
           <label for="m-der-per-pis">${escapeHtml(t('derramaPerFlat'))}</label>
-          <input id="m-der-per-pis" type="number" step="0.01" min="0" value="${der ? der.importPerPis : ''}" placeholder="300" oninput="onDerramaPerFlatInput_(${activeFlatsCount})">
+          <input id="m-der-per-pis" type="number" step="0.01" min="0" value="${der ? der.importPerPis : ''}" placeholder="300" data-input-action="tr-derrama-per-flat" data-flats="${Number(activeFlatsCount)}">
         </div>
         <div>
           <label for="m-der-total">${escapeHtml(t('derramaTotalTarget'))}</label>
-          <input id="m-der-total" type="number" step="0.01" min="0" value="${der ? der.importTotal : ''}" placeholder="${activeFlatsCount * 300}" oninput="onDerramaTotalInput_(${activeFlatsCount})">
+          <input id="m-der-total" type="number" step="0.01" min="0" value="${der ? der.importTotal : ''}" placeholder="${activeFlatsCount * 300}" data-input-action="tr-derrama-total" data-flats="${Number(activeFlatsCount)}">
         </div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -936,7 +955,7 @@ function modalEditDerramaPayment_(idDerrama, pis) {
 
   openModal(`${t('derramaEditPayment')} · ${formatPis_(p.pis)}`, `
     <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(p.nom)} · ${escapeHtml(der.titol)}</p>
-    <form onsubmit="event.preventDefault(); submitDerramaPayment_('${escapeHtml(idDerrama)}','${escapeHtml(p.pis)}');">
+    <form data-action="tr-submit-derrama-payment" data-id="${escapeHtml(idDerrama)}" data-pis="${escapeHtml(p.pis)}">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <div>
           <label for="m-dp-ass">${escapeHtml(t('derramaAssigned'))} (€)</label>
@@ -992,7 +1011,7 @@ function modalBatchDerrama_(idDerrama) {
   if (!der || !(der.pagaments || []).length) return;
 
   openModal(`${t('derramaBatchTitle')} · ${der.titol}`, `
-    <form onsubmit="event.preventDefault(); submitBatchDerrama_('${escapeHtml(idDerrama)}');">
+    <form data-action="tr-submit-batch-derrama" data-id="${escapeHtml(idDerrama)}">
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
         <button type="button" class="btn btn-sm" onclick="markAllBatchDerramaPaid_()">${escapeHtml(t('derramaMarkAllPaid'))}</button>
       </div>
@@ -1056,7 +1075,7 @@ function modalReviewMovement(idHash) {
 
   openModal(t('reviewMovement'), `
     <p style="margin-top:0;font-size:13px;color:var(--muted);">${escapeHtml(formatDateShort_(m.data))} · <strong>${escapeHtml(m.concepte)}</strong> (${escapeHtml(formatEur(m.import))})</p>
-    <form onsubmit="event.preventDefault(); submitReviewMovement('${escapeHtml(m.idHash)}');">
+    <form data-action="tr-submit-review-movement" data-id="${escapeHtml(m.idHash)}">
       <label for="m-mv-cat">${t('colCategory')}</label>
       <select id="m-mv-cat" onchange="onReviewCatChange_()">${catOpts}</select>
       <div id="m-mv-derrama-wrap" class="${m.categoria === 'Derrama' && derrames.length > 0 ? '' : 'hidden'}" style="padding:10px;border-radius:10px;background:var(--surface-low);border:1px solid var(--border);margin-bottom:10px;">

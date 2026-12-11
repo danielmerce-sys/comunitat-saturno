@@ -170,9 +170,10 @@ async function callApi(action, ...args) {
 
 function saveDataCache_() {
   try {
-    localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache));
+    sessionStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache));
+    localStorage.removeItem('cs_data_cache');
   } catch (e) {
-    try { localStorage.removeItem('cs_data_cache'); } catch (_e) {}
+    try { sessionStorage.removeItem('cs_data_cache'); } catch (_e) {}
   }
 }
 
@@ -193,7 +194,7 @@ function showToast(msg, type = 'info') {
   if (type === 'ok') el.classList.add('toast-ok');
   else if (type === 'error') el.classList.add('toast-error');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => el.classList.add('hidden'), type === 'error' ? 4500 : 3200);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), type === 'error' ? 6500 : 4500);
 }
 
 function escapeHtml(str) {
@@ -379,7 +380,62 @@ function closeModal() {
   window._lastFocusedEl = null;
 }
 
+window.APP_ACTIONS = window.APP_ACTIONS || {};
+function registerActions(map) {
+  Object.assign(window.APP_ACTIONS, map);
+}
+
+registerActions({
+  'navigate': (el) => navigate(el.dataset.nav, el.dataset.force === 'true')
+});
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.tagName === 'FORM' || el.tagName === 'SELECT' || el.tagName === 'INPUT') return;
+  const fn = window.APP_ACTIONS[el.dataset.action];
+  if (fn) {
+    if (el.dataset.preventDefault !== 'false') e.preventDefault();
+    if (el.dataset.stopPropagation === 'true') e.stopPropagation();
+    fn(el, e);
+  }
+});
+
+document.addEventListener('submit', (e) => {
+  const el = e.target.closest('form[data-action]');
+  if (!el) return;
+  const fn = window.APP_ACTIONS[el.dataset.action];
+  if (fn) {
+    e.preventDefault();
+    fn(el, e);
+  }
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change-action]');
+  if (!el) return;
+  const fn = window.APP_ACTIONS[el.dataset.changeAction];
+  if (fn) fn(el, e);
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target.closest('[data-input-action]');
+  if (!el) return;
+  const fn = window.APP_ACTIONS[el.dataset.inputAction];
+  if (fn) fn(el, e);
+});
+
 document.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' || e.key === ' ') {
+    const actionEl = e.target.closest('[data-action][role="button"]');
+    if (actionEl) {
+      const fn = window.APP_ACTIONS[actionEl.dataset.action];
+      if (fn) {
+        e.preventDefault();
+        fn(actionEl, e);
+        return;
+      }
+    }
+  }
   const backdrop = document.getElementById('modal-backdrop');
   if (!backdrop || backdrop.classList.contains('hidden')) return;
   if (e.key === 'Escape') { closeModal(); return; }
@@ -398,7 +454,62 @@ document.addEventListener('keydown', function(e) {
     }
   }
 });
+window.APP_ACTIONS = window.APP_ACTIONS || {};
+function registerActions(map) {
+  Object.assign(window.APP_ACTIONS, map);
+}
+
+registerActions({
+  'navigate': (el) => navigate(el.dataset.nav, el.dataset.force === 'true')
+});
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.tagName === 'FORM' || el.tagName === 'SELECT' || el.tagName === 'INPUT') return;
+  const fn = window.APP_ACTIONS[el.dataset.action];
+  if (fn) {
+    if (el.dataset.preventDefault !== 'false') e.preventDefault();
+    if (el.dataset.stopPropagation === 'true') e.stopPropagation();
+    fn(el, e);
+  }
+});
+
+document.addEventListener('submit', (e) => {
+  const el = e.target.closest('form[data-action]');
+  if (!el) return;
+  const fn = window.APP_ACTIONS[el.dataset.action];
+  if (fn) {
+    e.preventDefault();
+    fn(el, e);
+  }
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change-action]');
+  if (!el) return;
+  const fn = window.APP_ACTIONS[el.dataset.changeAction];
+  if (fn) fn(el, e);
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target.closest('[data-input-action]');
+  if (!el) return;
+  const fn = window.APP_ACTIONS[el.dataset.inputAction];
+  if (fn) fn(el, e);
+});
+
 document.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' || e.key === ' ') {
+    const actionEl = e.target.closest('[data-action][role="button"]');
+    if (actionEl) {
+      const fn = window.APP_ACTIONS[actionEl.dataset.action];
+      if (fn) {
+        e.preventDefault();
+        fn(actionEl, e);
+        return;
+      }
+    }
+  }
   if (e.key === 'Escape') closeProfileMenu();
 });
 document.addEventListener('click', function(e) {
@@ -460,16 +571,57 @@ function switchLoginLang(lang) {
   document.getElementById('lbl-login-title').textContent = t('loginTitle');
   document.getElementById('lbl-login-sub').textContent = t('loginSub');
   document.getElementById('lbl-email').textContent = t('email');
-  document.getElementById('lbl-pin').textContent = t('pin');
+  document.getElementById('lbl-pin').textContent = window._otpRequested ? t('otpCodeLabel') : t('passwordLabel');
   document.getElementById('btn-login').textContent = t('loginBtn');
-  document.getElementById('btn-send-code').textContent = t('sendCodeBtn');
+  document.getElementById('btn-send-code').textContent = window._otpRequested ? t('resendCodeBtn') : t('sendCodeBtn');
+  const passModeBtn = document.getElementById('btn-toggle-pass-mode');
+  if (passModeBtn) passModeBtn.textContent = t('enterWithPasswordBtn');
   const hint = document.getElementById('lbl-login-hint');
   if (hint) hint.textContent = t('loginHint');
+}
+
+function showLoginSecretField_(isOtp) {
+  const wrap = document.getElementById('login-secret-wrap');
+  const pinInp = document.getElementById('login-pin');
+  const lbl = document.getElementById('lbl-pin');
+  const btnLogin = document.getElementById('btn-login');
+  const btnSend = document.getElementById('btn-send-code');
+  const btnPassMode = document.getElementById('btn-toggle-pass-mode');
+  if (wrap) wrap.classList.remove('hidden');
+  if (btnLogin) btnLogin.classList.remove('hidden');
+  if (lbl) lbl.textContent = isOtp ? t('otpCodeLabel') : t('passwordLabel');
+  if (pinInp) {
+    pinInp.required = true;
+    pinInp.setAttribute('autocomplete', isOtp ? 'one-time-code' : 'current-password');
+    pinInp.setAttribute('inputmode', isOtp ? 'numeric' : 'text');
+    pinInp.placeholder = isOtp ? '123456' : '••••••••••';
+    pinInp.focus();
+  }
+  if (isOtp) {
+    if (btnSend) {
+      btnSend.classList.remove('btn-primary');
+      btnSend.textContent = t('resendCodeBtn');
+    }
+    if (btnPassMode) btnPassMode.classList.remove('hidden');
+  } else {
+    if (btnPassMode) btnPassMode.classList.add('hidden');
+    if (btnSend) {
+      btnSend.classList.remove('btn-primary');
+      btnSend.textContent = t('sendCodeBtn');
+    }
+  }
+}
+
+function toggleLoginPasswordMode() {
+  window._otpRequested = false;
+  showLoginSecretField_(false);
 }
 
 function setLoginBusy(busy) {
   document.getElementById('btn-login').disabled = busy;
   document.getElementById('btn-send-code').disabled = busy;
+  const passModeBtn = document.getElementById('btn-toggle-pass-mode');
+  if (passModeBtn) passModeBtn.disabled = busy;
 }
 
 async function doRequestCode() {
@@ -489,8 +641,7 @@ async function doRequestCode() {
     window._otpRequested = true;
     msg.style.color = 'var(--success)';
     msg.textContent = t('codeSent');
-    const pinInp = document.getElementById('login-pin');
-    if (pinInp) pinInp.focus();
+    showLoginSecretField_(true);
   } catch (err) {
     msg.style.color = 'var(--danger)';
     msg.textContent = tErr(err.message);
@@ -509,7 +660,7 @@ async function doLogin() {
   try {
     const res = await callApi('loginWithPin', email, pin, Boolean(window._otpRequested));
     window._otpRequested = false;
-    window._forcePasswordModal = Boolean(res.loggedInViaOtp || (res.session && res.session.hasPassword === false));
+    window._forcePasswordModal = Boolean(res.session && res.session.hasPassword === false);
     msg.textContent = '';
     window.STATE.token = res.token;
     window.STATE.session = res.session;
@@ -537,11 +688,27 @@ function doLogout(reasonMsg) {
   try {
     localStorage.removeItem('cs_sess');
     localStorage.removeItem('cs_data_cache');
+    sessionStorage.removeItem('cs_data_cache');
   } catch (e) {}
   closeModal();
   document.getElementById('app-view').classList.add('hidden');
   document.getElementById('login-view').classList.remove('hidden');
-  document.getElementById('login-pin').value = '';
+  const pinInp = document.getElementById('login-pin');
+  if (pinInp) {
+    pinInp.value = '';
+    pinInp.required = false;
+  }
+  const secretWrap = document.getElementById('login-secret-wrap');
+  if (secretWrap) secretWrap.classList.add('hidden');
+  const btnLogin = document.getElementById('btn-login');
+  if (btnLogin) btnLogin.classList.add('hidden');
+  const btnSend = document.getElementById('btn-send-code');
+  if (btnSend) {
+    btnSend.classList.add('btn-primary');
+    btnSend.textContent = t('sendCodeBtn');
+  }
+  const btnPassMode = document.getElementById('btn-toggle-pass-mode');
+  if (btnPassMode) btnPassMode.classList.remove('hidden');
   const msg = document.getElementById('login-msg');
   if (msg) {
     msg.style.color = reasonMsg ? 'var(--warning)' : 'var(--muted)';
@@ -598,6 +765,7 @@ window.addEventListener('DOMContentLoaded', async function() {
       try {
         localStorage.removeItem('cs_sess');
         localStorage.removeItem('cs_data_cache');
+        sessionStorage.removeItem('cs_data_cache');
       } catch (_e) {}
       return;
     }
@@ -609,7 +777,8 @@ window.addEventListener('DOMContentLoaded', async function() {
         window.STATE.token = activeSession.access_token;
         window.STATE.session = parsed.session;
         window.STATE.lang = parsed.session.idioma || 'ca';
-        const rawCache = localStorage.getItem('cs_data_cache');
+        const rawCache = sessionStorage.getItem('cs_data_cache');
+        try { localStorage.removeItem('cs_data_cache'); } catch (_e) {}
         if (rawCache) {
           try { window.STATE.cache = JSON.parse(rawCache) || {}; } catch (_e) {}
         }
@@ -690,7 +859,7 @@ async function enterApp() {
       services: all.services,
       admin: all.admin
     };
-    try { localStorage.setItem('cs_data_cache', JSON.stringify(window.STATE.cache)); } catch (e) {}
+    saveDataCache_();
     const activeEl = document.activeElement;
     const preserveId = (activeEl && activeEl.id && activeEl.closest && activeEl.closest('#main-content') && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'SELECT')) ? activeEl.id : null;
     const selStart = preserveId && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
@@ -721,12 +890,12 @@ function openPasswordModal_(isMandatory) {
     <form onsubmit="event.preventDefault(); submitPasswordModal();">
       <label for="m-pw-1">${escapeHtml(t('newPasswordLabel'))}</label>
       <div class="input-pass-wrap">
-        <input id="m-pw-1" type="password" minlength="6" autocomplete="new-password" oninput="validatePasswordPair('m-pw-1', 'm-pw-2', 'm-pw-hint')" required>
+        <input id="m-pw-1" type="password" minlength="10" autocomplete="new-password" oninput="validatePasswordPair('m-pw-1', 'm-pw-2', 'm-pw-hint')" required>
         <button type="button" class="toggle-pass" onclick="togglePinVisibility('m-pw-1', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
       </div>
       <label for="m-pw-2">${escapeHtml(t('confirmPasswordLabel'))}</label>
       <div class="input-pass-wrap">
-        <input id="m-pw-2" type="password" minlength="6" autocomplete="new-password" oninput="validatePasswordPair('m-pw-1', 'm-pw-2', 'm-pw-hint')" required>
+        <input id="m-pw-2" type="password" minlength="10" autocomplete="new-password" oninput="validatePasswordPair('m-pw-1', 'm-pw-2', 'm-pw-hint')" required>
         <button type="button" class="toggle-pass" onclick="togglePinVisibility('m-pw-2', this)" aria-label="${escapeHtml(t('showHidePin'))}" aria-pressed="false">${icon('eye')}</button>
       </div>
       <div id="m-pw-hint" class="field-hint" role="status" aria-live="polite"></div>
@@ -741,7 +910,7 @@ function openPasswordModal_(isMandatory) {
 }
 
 function openMandatoryPasswordModal_() {
-  openPasswordModal_(true);
+  openPasswordModal_(false);
 }
 
 function openChangePasswordModal() {
@@ -751,7 +920,7 @@ function openChangePasswordModal() {
 async function submitPasswordModal() {
   const pw1 = document.getElementById('m-pw-1').value;
   const pw2 = document.getElementById('m-pw-2').value;
-  if (pw1.length < 6) {
+  if (pw1.length < 10) {
     showModalError(t('passwordTooShort'));
     return;
   }
@@ -793,7 +962,7 @@ function renderSidebar() {
   if (s && s.isBoard) items.push({ id: 'admin', icon: icon('admin'), label: t('navAdmin') });
   document.getElementById('sidebar-nav').innerHTML = items.map(it => {
     const active = window.STATE.activeNav === it.id;
-    return `<button type="button" class="nav-btn ${active ? 'active' : ''}" data-nav="${it.id}" ${active ? 'aria-current="page"' : ''} onclick="navigate('${it.id}')">${it.icon} ${escapeHtml(it.label)}</button>`;
+    return `<button type="button" class="nav-btn ${active ? 'active' : ''}" data-nav="${escapeHtml(it.id)}" data-action="navigate" ${active ? 'aria-current="page"' : ''}>${it.icon} ${escapeHtml(it.label)}</button>`;
   }).join('');
 }
 
@@ -864,7 +1033,7 @@ function onGasError(err, opts) {
   if (main) {
     main.innerHTML = `<div class="card" role="alert" style="border-color:var(--danger);color:var(--danger);">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">${icon('alert-circle')} <strong>Error:</strong> ${escapeHtml(msg)}</div>
-      <button type="button" class="btn btn-sm" onclick="navigate('${escapeHtml(window.STATE.activeNav || 'dashboard')}', true)">${icon('refresh')} ${escapeHtml(t('retry'))}</button>
+      <button type="button" class="btn btn-sm" data-action="navigate" data-nav="${escapeHtml(window.STATE.activeNav || 'dashboard')}" data-force="true">${icon('refresh')} ${escapeHtml(t('retry'))}</button>
     </div>`;
   }
 }

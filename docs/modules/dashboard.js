@@ -1,3 +1,11 @@
+registerActions({
+  'dash-open-derrama': (el) => {
+    window._trTab = 'DERRAMES';
+    window._trDerramaId = el.dataset.id;
+    navigate('treasury');
+  }
+});
+
 async function loadDashboard() {
   try {
     const res = await callApi('getDashboardData', window.STATE.token);
@@ -83,7 +91,7 @@ function renderDashboard_(res) {
         : Math.max(0, (myPay.importAssignat || 0) - (myPay.importPagat || 0));
       const dueTxt = d.dataLimit ? ` · ${t('derramaDueDate')}: ${formatDateShort_(d.dataLimit)}` : '';
       const statusTag = d.estat === 'Planificada' ? ` (${t('derramaPlannedNotice')})` : '';
-      alerts.push(`<a class="alert-item" href="#" onclick="event.preventDefault(); window._trTab='DERRAMES'; window._trDerramaId='${escapeHtml(d.idDerrama)}'; navigate('treasury');"><span class="alert-item-left"><span class="alert-item-icon">${icon('alert')}</span><span><strong>${escapeHtml(d.titol)}</strong>${escapeHtml(statusTag)}: <strong>${escapeHtml(formatEur(rest))}</strong>${escapeHtml(dueTxt)}</span></span><span class="alert-item-chevron">${icon('chevron-right')}</span></a>`);
+      alerts.push(`<a class="alert-item" href="#" data-action="dash-open-derrama" data-id="${escapeHtml(d.idDerrama)}"><span class="alert-item-left"><span class="alert-item-icon">${icon('alert')}</span><span><strong>${escapeHtml(d.titol)}</strong>${escapeHtml(statusTag)}: <strong>${escapeHtml(formatEur(rest))}</strong>${escapeHtml(dueTxt)}</span></span><span class="alert-item-chevron">${icon('chevron-right')}</span></a>`);
     }
   });
 

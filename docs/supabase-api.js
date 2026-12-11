@@ -17,6 +17,16 @@ function clearProfileCache_() {
   _profilePromise = null;
 }
 
+function must(res, label) {
+  if (res && res.error) {
+    const err = new Error(res.error.message || `DB_ERROR_${label || 'UNKNOWN'}`);
+    err.code = res.error.code;
+    err.label = label;
+    throw err;
+  }
+  return res ? res.data : null;
+}
+
 async function fetchDriveDocs() {
   if (_driveDocsCache && (Date.now() - _driveDocsCache.ts) < 60000) {
     return _driveDocsCache.data;
@@ -117,14 +127,20 @@ async function getCurrentSessionProfile(forceRefresh = false) {
     const user = authData.user;
     const email = String(user.email || '').trim().toLowerCase();
 
-    const { data: owners, error } = await sb
-      .from('propietaris')
-      .select('pis,nom,cognoms,correu,emails,telefon,rol,idioma,actiu,auth_user_id,has_password')
-      .eq('actiu', true);
-    if (error) throw new Error(error.message);
-
-    const owner = (owners || []).find(o => o.auth_user_id === user.id)
-      || (owners || []).find(o => Array.isArray(o.emails) && o.emails.some(e => String(e).trim().toLowerCase() === email));
+    let owner = null;
+    if (typeof sb.rpc === 'function') {
+      const { data, error } = await sb.rpc('my_profile').single();
+      if (error) throw new Error(error.message);
+      owner = data;
+    } else {
+      const { data: owners, error } = await sb
+        .from('propietaris')
+        .select('pis,nom,cognoms,correu,emails,telefon,rol,idioma,actiu,auth_user_id,has_password')
+        .eq('actiu', true);
+      if (error) throw new Error(error.message);
+      owner = (owners || []).find(o => o.auth_user_id === user.id)
+        || (owners || []).find(o => Array.isArray(o.emails) && o.emails.some(e => String(e).trim().toLowerCase() === email));
+    }
 
     if (!owner) throw new Error('OWNER_NOT_FOUND');
 
@@ -315,11 +331,18 @@ const SUPABASE_ACTIONS = {
     const sb = getSupabase();
     const clean = String(email || '').trim().toLowerCase();
     if (!clean) throw new Error('EMAIL_REQUIRED');
-    const { data: allowed, error: rpcErr } = await sb.rpc('check_allowed_email', { target_email: clean });
-    if (rpcErr) throw new Error(rpcErr.message);
-    if (!allowed) throw new Error('EMAIL_NOT_FOUND');
-    const { error } = await sb.auth.signInWithOtp({ email: clean });
-    if (error) throw new Error(error.message);
+    const { error } = await sb.auth.signInWithOtp({
+      email: clean,
+      options: { shouldCreateUser: false }
+    });
+    if (error) {
+      const msg = String(error.message || '').toLowerCase();
+      // No revelar si el correu existeix o no a Auth (anti-enumeració S5)
+      if (msg.includes('signups not allowed') || msg.includes('user not found') || error.status === 422) {
+        return { ok: true };
+      }
+      throw new Error(error.message);
+    }
     return { ok: true };
   },
 
@@ -357,7 +380,7 @@ const SUPABASE_ACTIONS = {
 
   async setMyPassword(_token, newPassword) {
     const pw = String(newPassword || '');
-    if (pw.length < 6) throw new Error('PASSWORD_TOO_SHORT');
+    if (pw.length < 10) throw new Error('PASSWORD_TOO_SHORT');
     const sb = getSupabase();
     const prof = await getCurrentSessionProfile();
     const { error: authErr } = await sb.auth.updateUser({ password: pw });
@@ -401,14 +424,14 @@ const SUPABASE_ACTIONS = {
   async getDashboardData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: cfgRows }, { data: movs }, { data: temas }, { data: reuns }, { data: servs }, { data: quotes }, { data: derPags }, driveDocs] = await Promise.all([
-      sb.from('comunitat_config').select('*'),
-      sb.from('moviments_banc').select('*').order('data', { ascending: false }),
-      sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }),
-      sb.from('reunions').select('*').order('data', { ascending: false }),
-      sb.from('serveis_config').select('*'),
-      sb.from('quotes_anuals').select('*').eq('any_suffix', String(new Date().getFullYear()).slice(-2)).eq('pis', prof.pis),
-      sb.from('derrames_pagaments').select('*').eq('pis', prof.pis),
+    const [cfgRows, movs, temas, reuns, servs, quotes, derPags, driveDocs] = await Promise.all([
+      sb.from('comunitat_config').select('*').then(r => must(r, 'comunitat_config')),
+      sb.from('moviments_banc').select('*').order('data', { ascending: false }).then(r => must(r, 'moviments_banc')),
+      sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }).then(r => must(r, 'temes_pendents')),
+      sb.from('reunions').select('*').order('data', { ascending: false }).then(r => must(r, 'reunions')),
+      sb.from('serveis_config').select('*').then(r => must(r, 'serveis_config')),
+      sb.from('quotes_anuals').select('*').eq('any_suffix', String(new Date().getFullYear()).slice(-2)).eq('pis', prof.pis).then(r => must(r, 'quotes_anuals')),
+      sb.from('derrames_pagaments').select('*').eq('pis', prof.pis).then(r => must(r, 'derrames_pagaments')),
       fetchDriveDocs()
     ]);
 
@@ -503,14 +526,13 @@ const SUPABASE_ACTIONS = {
   async getMyProfile() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: owner, error: oErr }, { data: resList }, { data: quotes }, { data: derPags }, { data: derrames }] = await Promise.all([
-      sb.from('propietaris').select('*').eq('pis', prof.pis).single(),
-      sb.from('residents').select('*').eq('pis', prof.pis).order('id'),
-      sb.from('quotes_anuals').select('*').eq('pis', prof.pis).eq('any_suffix', String(new Date().getFullYear()).slice(-2)),
-      sb.from('derrames_pagaments').select('*').eq('pis', prof.pis),
-      sb.from('derrames').select('*')
+    const [owner, resList, quotes, derPags, derrames] = await Promise.all([
+      sb.from('propietaris').select('*').eq('pis', prof.pis).single().then(r => must(r, 'propietaris')),
+      sb.from('residents').select('*').eq('pis', prof.pis).order('id').then(r => must(r, 'residents')),
+      sb.from('quotes_anuals').select('*').eq('pis', prof.pis).eq('any_suffix', String(new Date().getFullYear()).slice(-2)).then(r => must(r, 'quotes_anuals')),
+      sb.from('derrames_pagaments').select('*').eq('pis', prof.pis).then(r => must(r, 'derrames_pagaments')),
+      sb.from('derrames').select('*').then(r => must(r, 'derrames'))
     ]);
-    if (oErr) throw new Error(oErr.message);
 
     const months = Array(12).fill('');
     (quotes || []).forEach(q => { months[q.mes - 1] = q.valor_text || (q.import_eur != null ? String(q.import_eur) : ''); });
@@ -611,13 +633,16 @@ const SUPABASE_ACTIONS = {
     const curYr = String(new Date().getFullYear()).slice(-2);
     const yr = String(yearSuffix || curYr).trim();
 
-    const [{ data: movs }, { data: owners }, { data: quotes }, { data: ders }, { data: derPags }, { data: allYears }] = await Promise.all([
-      sb.from('moviments_banc').select('*').order('data', { ascending: false }),
-      sb.from('propietaris').select('pis,nom,cognoms').order('id'),
-      sb.from('quotes_anuals').select('*').eq('any_suffix', yr),
-      sb.from('derrames').select('*').order('data_creacio', { ascending: false }),
-      sb.from('derrames_pagaments').select('*'),
-      sb.from('quotes_anuals').select('any_suffix')
+    const [movs, owners, quotes, ders, derPags, allYears, anonSummary] = await Promise.all([
+      sb.from('moviments_banc').select('*').order('data', { ascending: false }).then(r => must(r, 'moviments_banc')),
+      sb.from('propietaris').select('pis,nom,cognoms').order('id').then(r => must(r, 'propietaris')),
+      sb.from('quotes_anuals').select('*').eq('any_suffix', yr).then(r => must(r, 'quotes_anuals')),
+      sb.from('derrames').select('*').order('data_creacio', { ascending: false }).then(r => must(r, 'derrames')),
+      sb.from('derrames_pagaments').select('*').then(r => must(r, 'derrames_pagaments')),
+      sb.from('quotes_anuals').select('any_suffix').then(r => must(r, 'quotes_anuals_years')),
+      prof.isBoard
+        ? Promise.resolve(null)
+        : sb.rpc('get_treasury_quotas_summary', { p_year_suffix: yr }).single().then(r => must(r, 'quotas_summary'))
     ]);
 
     const availableYears = Array.from(new Set([curYr, ...(allYears || []).map(x => x.any_suffix)])).sort((a, b) => b.localeCompare(a));
@@ -656,12 +681,19 @@ const SUPABASE_ACTIONS = {
       if (q.paidCount === 4) paidFlats++;
       pendingQuotas += (4 - q.paidCount);
     });
-    const quotasSummary = {
-      totalCollected: Math.round(totalCollected * 100) / 100,
-      paidFlats,
-      totalFlats: quotas.length,
-      pendingQuotas
-    };
+    const quotasSummary = anonSummary
+      ? {
+          totalCollected: Number(anonSummary.total_collected) || 0,
+          paidFlats: Number(anonSummary.paid_flats) || 0,
+          totalFlats: Number(anonSummary.total_flats) || 0,
+          pendingQuotas: Number(anonSummary.pending_quotas) || 0
+        }
+      : {
+          totalCollected: Math.round(totalCollected * 100) / 100,
+          paidFlats,
+          totalFlats: quotas.length,
+          pendingQuotas
+        };
 
     const pagByDer = {};
     (derPags || []).forEach(p => {
@@ -899,9 +931,9 @@ const SUPABASE_ACTIONS = {
     if (error) throw new Error(error.message);
 
     if (linkDerrama && linkDerrama.idDerrama && linkDerrama.pis) {
-      const [{ data: mov }, { data: cur }] = await Promise.all([
-        sb.from('moviments_banc').select('import,data').eq('id_hash', idHash).maybeSingle(),
-        sb.from('derrames_pagaments').select('import_assignat,import_pagat,id_moviment_banc').eq('id_derrama', linkDerrama.idDerrama).eq('pis', linkDerrama.pis).maybeSingle()
+      const [mov, cur] = await Promise.all([
+        sb.from('moviments_banc').select('import,data').eq('id_hash', idHash).maybeSingle().then(r => must(r, 'moviments_banc')),
+        sb.from('derrames_pagaments').select('import_assignat,import_pagat,id_moviment_banc').eq('id_derrama', linkDerrama.idDerrama).eq('pis', linkDerrama.pis).maybeSingle().then(r => must(r, 'derrames_pagaments'))
       ]);
       if (mov && cur && cur.id_moviment_banc !== idHash) {
         const assignat = Number(cur.import_assignat) || 0;
@@ -1043,14 +1075,16 @@ const SUPABASE_ACTIONS = {
   async getMeetingsData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: reuns }, { data: punts }, { data: temas }, { data: docs }, { data: works }, { data: recentMovs }, { data: owners }, driveDocs] = await Promise.all([
-      sb.from('reunions').select('*').order('ordre', { ascending: true }).order('data', { ascending: false }),
-      sb.from('punts_reunio').select('*').order('ordre', { ascending: true }),
-      sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }),
-      sb.from('actuacions_documents').select('*').order('data_alta', { ascending: false }),
-      sb.from('reformes_incidencies').select('id,any_num,titol').order('data_actualitzacio', { ascending: false }),
-      sb.from('moviments_banc').select('id_hash,data,concepte,import').order('data', { ascending: false }).limit(40),
-      sb.from('propietaris').select('pis,nom,cognoms,actiu').eq('actiu', true).order('pis'),
+    const [reuns, punts, temas, docs, works, recentMovs, owners, driveDocs] = await Promise.all([
+      sb.from('reunions').select('*').order('ordre', { ascending: true }).order('data', { ascending: false }).then(r => must(r, 'reunions')),
+      sb.from('punts_reunio').select('*').order('ordre', { ascending: true }).then(r => must(r, 'punts_reunio')),
+      sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }).then(r => must(r, 'temes_pendents')),
+      sb.from('actuacions_documents').select('*').order('data_alta', { ascending: false }).then(r => must(r, 'actuacions_documents')),
+      sb.from('reformes_incidencies').select('id,any_num,titol').order('data_actualitzacio', { ascending: false }).then(r => must(r, 'reformes_incidencies')),
+      sb.from('moviments_banc').select('id_hash,data,concepte,import').order('data', { ascending: false }).limit(40).then(r => must(r, 'moviments_banc')),
+      prof.isBoard
+        ? sb.from('propietaris').select('pis,nom,cognoms,actiu').eq('actiu', true).order('pis').then(r => must(r, 'propietaris'))
+        : sb.rpc('get_directori_veins').then(r => must(r, 'directori_veins')),
       fetchDriveDocs()
     ]);
 
@@ -1658,13 +1692,12 @@ const SUPABASE_ACTIONS = {
   async getWorksData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data, error }, { data: docs }, { data: reuns }, { data: allPunts }] = await Promise.all([
-      sb.from('reformes_incidencies').select('*').order('data_actualitzacio', { ascending: false }),
-      sb.from('actuacions_documents').select('*').eq('tipus_entitat', 'Obra_Reforma'),
-      sb.from('reunions').select('*').order('data', { ascending: false }),
-      sb.from('punts_reunio').select('*').order('ordre', { ascending: true })
+    const [data, docs, reuns, allPunts] = await Promise.all([
+      sb.from('reformes_incidencies').select('*').order('data_actualitzacio', { ascending: false }).then(r => must(r, 'reformes_incidencies')),
+      sb.from('actuacions_documents').select('*').eq('tipus_entitat', 'Obra_Reforma').then(r => must(r, 'actuacions_documents')),
+      sb.from('reunions').select('*').order('data', { ascending: false }).then(r => must(r, 'reunions')),
+      sb.from('punts_reunio').select('*').order('ordre', { ascending: true }).then(r => must(r, 'punts_reunio'))
     ]);
-    if (error) throw new Error(error.message);
 
     const reunionsById = new Map((reuns || []).map(r => [r.id_reunio, r]));
     const latestActaRow = (reuns || []).find(r => r.estat === 'Acta_Aprovada' || r.estat === 'Tancada') || (reuns && reuns[0]) || null;
@@ -1790,10 +1823,10 @@ const SUPABASE_ACTIONS = {
   async getServicesData() {
     const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: cfg }, { data: provs }, { data: cfgRows }] = await Promise.all([
-      sb.from('serveis_config').select('*').order('ordre').order('id'),
-      sb.from('proveidors').select('*').order('ordre').order('id'),
-      sb.from('comunitat_config').select('key,value').in('key', ['services_dashboard', 'services_order'])
+    const [cfg, provs, cfgRows] = await Promise.all([
+      sb.from('serveis_config').select('*').order('ordre').order('id').then(r => must(r, 'serveis_config')),
+      sb.from('proveidors').select('*').order('ordre').order('id').then(r => must(r, 'proveidors')),
+      sb.from('comunitat_config').select('key,value').in('key', ['services_dashboard', 'services_order']).then(r => must(r, 'comunitat_config'))
     ]);
     const cfgMap = new Map((cfgRows || []).map(r => [r.key, r.value]));
     const dashCfg = cfgMap.get('services_dashboard');
@@ -1886,11 +1919,10 @@ const SUPABASE_ACTIONS = {
     const prof = await getCurrentSessionProfile();
     if (!prof.isBoard) throw new Error('FORBIDDEN');
     const sb = getSupabase();
-    const [{ data, error }, { data: residents }] = await Promise.all([
-      sb.from('propietaris').select('*').order('id'),
-      sb.from('residents').select('*').order('id')
+    const [data, residents] = await Promise.all([
+      sb.from('propietaris').select('*').order('id').then(r => must(r, 'propietaris')),
+      sb.from('residents').select('*').order('id').then(r => must(r, 'residents'))
     ]);
-    if (error) throw new Error(error.message);
 
     const resByPis = {};
     (residents || []).forEach(r => {
