@@ -85,8 +85,8 @@ function meetingStepperHtml_(estat) {
       ]
     : [
         { key: 'Esborrany_Convocatoria', label: t('stepDraft') },
-        { key: 'Convocada', label: t('stepCalled') },
-        { key: 'Convocatoria_Validada', label: t('stepValidated') }
+        { key: 'Convocatoria_Validada', label: t('stepValidated') },
+        { key: 'Convocada', label: t('stepCalled') }
       ];
   const curIdx = estat === 'Tancada' ? 1 : Math.max(0, steps.findIndex(s => s.key === estat));
   return `<div class="stepper" aria-label="${escapeHtml(t('colStatus'))}">
@@ -395,11 +395,11 @@ function renderMeetings_(res) {
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
               ${(isDraft || isCalled) ? `<button type="button" class="btn btn-sm" onclick="modalAddPoint('${escapeHtml(r.idReunio)}')">${icon('plus')} ${escapeHtml(t('addPoint'))}</button>` : ''}
               ${(isDraft || isCalled) ? `<button type="button" class="btn btn-sm" onclick="modalImportTopicsToMeeting('${escapeHtml(r.idReunio)}')">${icon('plus')} ${escapeHtml(t('importTopicsBtn'))}</button>` : ''}
-              ${isDraft ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalSendConvocatoria('${escapeHtml(r.idReunio)}', false)">${icon('file')} ${escapeHtml(t('sendConvBtn'))}</button>` : ''}
-              ${isCalled ? `<button type="button" class="btn btn-sm" onclick="modalSendConvocatoria('${escapeHtml(r.idReunio)}', true)">${icon('edit')} ${escapeHtml(t('modifyResendConvBtn'))}</button>` : ''}
-              ${isCalled ? `<button type="button" class="btn btn-sm btn-primary" onclick="runValidateConvocatoria(this, '${escapeHtml(r.idReunio)}')">${icon('check-circle')} ${escapeHtml(t('validateConvBtn'))}</button>` : ''}
-              ${isValidated ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMeetingRoom('${escapeHtml(r.idReunio)}')">${icon('meetings')} ${escapeHtml(t('openMeetingRoomBtn'))}</button>` : ''}
+              ${isDraft ? `<button type="button" class="btn btn-sm btn-primary" onclick="runValidateConvocatoria(this, '${escapeHtml(r.idReunio)}')">${icon('check-circle')} ${escapeHtml(t('validateConvBtn'))}</button>` : ''}
+              ${isValidated ? `<button type="button" class="btn btn-sm btn-primary" onclick="modalSendConvocatoria('${escapeHtml(r.idReunio)}', false)">${icon('file')} ${escapeHtml(t('sendConvBtn'))}</button>` : ''}
               ${isValidated ? `<button type="button" class="btn btn-sm" onclick="runReopenConvocatoria(this, '${escapeHtml(r.idReunio)}')">${icon('refresh')} ${escapeHtml(t('reopenConvBtn'))}</button>` : ''}
+              ${isCalled ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMeetingRoom('${escapeHtml(r.idReunio)}')">${icon('meetings')} ${escapeHtml(t('openMeetingRoomBtn'))}</button>` : ''}
+              ${isCalled ? `<button type="button" class="btn btn-sm" onclick="modalSendConvocatoria('${escapeHtml(r.idReunio)}', true)">${icon('edit')} ${escapeHtml(t('modifyResendConvBtn'))}</button>` : ''}
               ${isActaDraft ? `<button type="button" class="btn btn-sm" onclick="openMeetingRoom('${escapeHtml(r.idReunio)}')">${icon('edit')} ${escapeHtml(t('meetingRoomTitle'))}</button>` : ''}
               ${isActaDraft ? `<button type="button" class="btn btn-sm btn-primary" onclick="runApproveActa(this, '${escapeHtml(r.idReunio)}')">${icon('lock')} ${escapeHtml(t('approveAndSendActaBtn'))}</button>` : ''}
               ${!isApprovedActa && !isValidated ? `<button type="button" class="btn btn-sm btn-icon" onclick="modalEditMeeting('${escapeHtml(r.idReunio)}')" aria-label="${escapeHtml(t('editField'))}">${icon('edit')}</button>` : ''}

@@ -1442,7 +1442,7 @@ const SUPABASE_ACTIONS = {
 
   async reopenConvocatoriaForEdit(_token, idReunio) {
     const { error } = await getSupabase().from('reunions').update({
-      estat: 'Convocada'
+      estat: 'Esborrany_Convocatoria'
     }).eq('id_reunio', idReunio);
     if (error) throw new Error(error.message);
     return { ok: true };
