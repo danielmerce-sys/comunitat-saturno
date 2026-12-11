@@ -604,31 +604,17 @@ async function enterApp() {
   let startNav = VALID_ROUTES.includes(initHash) ? initHash : 'dashboard';
   if (startNav === 'admin' && !s.isBoard) startNav = 'dashboard';
   window.STATE.activeNav = startNav;
-  window.STATE.isSyncing = true;
-  startSyncProgressTimer_();
+  window.STATE.isSyncing = false;
   renderSidebar();
 
   if (window.STATE.cache && window.STATE.cache[startNav]) {
     renderSectionFromCache_(startNav, window.STATE.cache[startNav]);
   } else {
-    const pct = getSyncProgressPct_();
-    document.getElementById('main-content').innerHTML = `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-          <div style="font-weight:600;">${t('loadingFirstTime')}</div>
-          <span class="sync-progress-pct" style="font-size:12px;font-weight:600;color:var(--muted);">${pct}%</span>
-        </div>
-        <div class="sync-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
-          <div class="sync-progress-fill" style="width:${pct}%;"></div>
-        </div>
-      </div>`;
+    document.getElementById('main-content').innerHTML = `<div class="card" data-loading-skeleton="1">${escapeHtml(t('loading'))}</div>`;
   }
 
   try {
     const all = await callApi('bootstrapAll', window.STATE.token);
-    recordSyncDuration_(Date.now() - (window.STATE.syncStartAt || Date.now()));
-    stopSyncProgressTimer_();
-    window.STATE.isSyncing = false;
     window.STATE.lastSyncAt = new Date();
     window.STATE.cache = {
       dashboard: all.dashboard,
@@ -657,9 +643,6 @@ async function enterApp() {
       }
     }
   } catch (err) {
-    stopSyncProgressTimer_();
-    window.STATE.isSyncing = false;
-    applySyncReadOnlyState_();
     onGasError(err);
   }
 }
@@ -809,23 +792,10 @@ function renderSectionFromCache_(id, res) {
 }
 
 function toolbarHtml_(title) {
-  const pct = window.STATE.isSyncing ? getSyncProgressPct_() : 100;
-  const syncHtml = window.STATE.isSyncing
-    ? `<span class="sync-status"><span class="sync-dot is-syncing"></span> ${escapeHtml(t('syncing'))} <strong class="sync-progress-pct">${pct}%</strong></span>`
-    : (window.STATE.lastSyncAt ? `<span class="sync-status"><span class="sync-dot"></span> ${escapeHtml(t('syncedNow'))}</span>` : '');
-  const noticeHtml = window.STATE.isSyncing
-    ? `<div class="sync-notice" role="status" aria-live="polite">
-        <div class="sync-notice-row">
-          <span class="sync-dot is-syncing" aria-hidden="true"></span>
-          <span style="flex:1;">${escapeHtml(t('syncReadOnlyNotice'))}</span>
-          <strong class="sync-progress-pct">${pct}%</strong>
-        </div>
-        <div class="sync-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${escapeHtml(t('syncing'))}">
-          <div class="sync-progress-fill" style="width:${pct}%;"></div>
-        </div>
-      </div>`
+  const syncHtml = window.STATE.lastSyncAt
+    ? `<span class="sync-status"><span class="sync-dot"></span> ${escapeHtml(t('syncedNow'))}</span>`
     : '';
-  return `<div class="section-toolbar"><h2 style="margin:0;font-size:18px;">${escapeHtml(title)}</h2><div class="toolbar-actions">${syncHtml}<button type="button" class="btn btn-sm" onclick="forceRefreshTab(this)">${icon('refresh')} ${t('refresh')}</button></div></div>${noticeHtml}`;
+  return `<div class="section-toolbar"><h2 style="margin:0;font-size:18px;">${escapeHtml(title)}</h2><div class="toolbar-actions">${syncHtml}<button type="button" class="btn btn-sm" onclick="forceRefreshTab(this)">${icon('refresh')} ${t('refresh')}</button></div></div>`;
 }
 
 function onGasError(err, opts) {

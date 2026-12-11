@@ -206,9 +206,9 @@ const SUPABASE_ACTIONS = {
     const sb = getSupabase();
     const [{ data: cfgRows }, { data: movs }, { data: temas }, { data: reuns }, { data: servs }, { data: quotes }, { data: derPags }] = await Promise.all([
       sb.from('comunitat_config').select('*'),
-      sb.from('moviments_banc').select('*').order('data', { ascending: false }).limit(5),
-      sb.from('temes_pendents').select('*').eq('estat', 'Obert'),
-      sb.from('reunions').select('*').order('data', { ascending: false }).limit(3),
+      sb.from('moviments_banc').select('*').order('data', { ascending: false }),
+      sb.from('temes_pendents').select('*').order('data_alta', { ascending: false }),
+      sb.from('reunions').select('*').order('data', { ascending: false }),
       sb.from('serveis_config').select('*'),
       sb.from('quotes_anuals').select('*').eq('any_suffix', String(new Date().getFullYear()).slice(-2)).eq('pis', prof.pis),
       sb.from('derrames_pagaments').select('*').eq('pis', prof.pis)
@@ -217,20 +217,48 @@ const SUPABASE_ACTIONS = {
     const cfg = {};
     (cfgRows || []).forEach(r => { cfg[r.key] = r.value; });
     const latestSaldo = (movs && movs[0]) ? Number(movs[0].saldo) : (cfg.saldo_inicial ? Number(cfg.saldo_inicial.amount) : 0);
+    let latestYear = '';
+    (movs || []).forEach(m => {
+      const y = String(m.data || '').slice(0, 4);
+      if (y && (!latestYear || y > latestYear)) latestYear = y;
+    });
+    let yIn = 0; let yOut = 0;
+    (movs || []).forEach(m => {
+      if (!latestYear || String(m.data || '').startsWith(latestYear)) {
+        const v = Number(m.import) || 0;
+        if (v >= 0) yIn += v; else yOut += Math.abs(v);
+      }
+    });
+
     const months = Array(12).fill(null);
     (quotes || []).forEach(q => { months[q.mes - 1] = { val: q.valor_text || (q.import_eur != null ? String(q.import_eur) : '') }; });
     const qStatus = computeQuartersStatus(months);
 
     const folders = cfg.drive_folders || {};
     const folderUrl = id => id ? `https://drive.google.com/drive/folders/${id}` : '#';
+    const openTopics = (temas || []).filter(t => t.estat === 'Obert');
+    const latestReu = (reuns || [])[0] || null;
 
     return {
       ok: true,
       community: cfg.community_info || { name: 'Comunitat Saturno' },
+      bank: {
+        balance: latestSaldo,
+        lastUpdate: (movs && movs[0]) ? movs[0].data : '',
+        latestMovements: (movs || []).slice(0, 5).map(m => ({ idHash: m.id_hash, data: m.data, concepte: m.concepte, import: Number(m.import), saldo: Number(m.saldo), categoria: m.categoria }))
+      },
+      yearSummary: { year: latestYear, incomes: yIn, expenses: yOut, surplus: yIn - yOut },
       saldo: latestSaldo,
-      latestMovements: (movs || []).map(m => ({ idHash: m.id_hash, data: m.data, concepte: m.concepte, import: Number(m.import), saldo: Number(m.saldo), categoria: m.categoria })),
-      pendingTopicsCount: (temas || []).length,
-      nextMeeting: (reuns || [])[0] || null,
+      latestMovements: (movs || []).slice(0, 5).map(m => ({ idHash: m.id_hash, data: m.data, concepte: m.concepte, import: Number(m.import), saldo: Number(m.saldo), categoria: m.categoria })),
+      openTopicsCount: openTopics.length,
+      pendingTopicsCount: openTopics.length,
+      topics: (temas || []).map(t => ({ id: t.id, dataAlta: t.data_alta, titol: t.titol, detall: t.detall, proposatPer: t.proposat_per, estat: t.estat, prioritat: t.prioritat })),
+      nextMeeting: latestReu,
+      latestActa: (reuns || []).find(r => r.estat === 'Acta_Aprovada') || latestReu,
+      latestActaDoc: latestReu && latestReu.doc_acta_url ? { name: `${latestReu.data}-Acta`, url: latestReu.doc_acta_url } : null,
+      latestConvDoc: latestReu && latestReu.doc_convocatoria_url ? { name: `${latestReu.data}-Convocatòria`, url: latestReu.doc_convocatoria_url } : null,
+      comunicats: [],
+      reglament: [],
       myQuarters: qStatus,
       myPendingDerrames: (derPags || []).filter(d => d.estat !== 'Pagat').length,
       servicesSummary: servs || [],
@@ -264,10 +292,12 @@ const SUPABASE_ACTIONS = {
     const dMap = {};
     (derrames || []).forEach(d => { dMap[d.id_derrama] = d; });
 
+    const mappedRes = (resList || []).map(r => ({ id: r.id, rowNumber: r.id, pis: r.pis, nom: r.nom, cognoms: r.cognoms, correu: r.correu, telefon: r.telefon }));
     return {
       ok: true,
       owner: { pis: owner.pis, nom: owner.nom, cognoms: owner.cognoms, correu: owner.correu, telefon: owner.telefon, rol: owner.rol, idioma: owner.idioma },
-      residents: (resList || []).map(r => ({ id: r.id, rowNumber: r.id, pis: r.pis, nom: r.nom, cognoms: r.cognoms, correu: r.correu, telefon: r.telefon })),
+      resident: mappedRes[0] || null,
+      residents: mappedRes,
       quarters: computeQuartersStatus(months),
       derrames: (derPags || []).map(p => ({ ...p, titol: dMap[p.id_derrama]?.titol || p.id_derrama, dataLimit: dMap[p.id_derrama]?.data_limit || '' }))
     };
@@ -340,7 +370,7 @@ const SUPABASE_ACTIONS = {
   },
 
   async getTreasuryData(_token, yearSuffix) {
-    await getCurrentSessionProfile();
+    const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
     const curYr = String(new Date().getFullYear()).slice(-2);
     const yr = String(yearSuffix || curYr).trim();
@@ -399,7 +429,10 @@ const SUPABASE_ACTIONS = {
 
     return {
       ok: true,
+      isBoard: prof.isBoard,
+      quotaYear: yr,
       yearSuffix: yr,
+      availableQuotaYears: availableYears,
       availableYears,
       movements: (movs || []).map(m => ({
         idHash: m.id_hash,
@@ -578,7 +611,7 @@ const SUPABASE_ACTIONS = {
   },
 
   async getMeetingsData() {
-    await getCurrentSessionProfile();
+    const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
     const [{ data: reuns }, { data: punts }, { data: temas }, { data: docs }] = await Promise.all([
       sb.from('reunions').select('*').order('ordre', { ascending: true }).order('data', { ascending: false }),
@@ -609,8 +642,12 @@ const SUPABASE_ACTIONS = {
       });
     });
 
+    const totalAct = (punts || []).filter(p => p.requereix_actuacio).length;
+    const doneAct = (punts || []).filter(p => p.requereix_actuacio && p.estat_execucio === 'Fet').length;
+
     return {
       ok: true,
+      isBoard: prof.isBoard,
       reunions: (reuns || []).map(r => ({
         idReunio: r.id_reunio,
         tipus: r.tipus,
@@ -626,7 +663,7 @@ const SUPABASE_ACTIONS = {
         observacions: r.observacions,
         punts: puntsByReu[r.id_reunio] || []
       })),
-      pendingTopics: (temas || []).map(t => ({
+      topics: (temas || []).map(t => ({
         id: t.id,
         dataAlta: t.data_alta,
         titol: t.titol,
@@ -635,6 +672,15 @@ const SUPABASE_ACTIONS = {
         estat: t.estat,
         prioritat: t.prioritat
       })),
+      globalCompliance: {
+        total: totalAct,
+        done: doneAct,
+        pending: totalAct - doneAct,
+        pct: totalAct > 0 ? Math.round((doneAct / totalAct) * 100) : 100
+      },
+      actes: [],
+      convocatories: [],
+      altresDocs: [],
       documents: (docs || []).map(d => ({
         idRelacio: d.id_relacio,
         tipusEntitat: d.tipus_entitat,
@@ -833,11 +879,19 @@ const SUPABASE_ACTIONS = {
   },
 
   async getWorksData() {
-    await getCurrentSessionProfile();
-    const { data, error } = await getSupabase().from('reformes_incidencies').select('*').order('data_actualitzacio', { ascending: false });
+    const prof = await getCurrentSessionProfile();
+    const sb = getSupabase();
+    const [{ data, error }, { data: docs }, { data: reuns }] = await Promise.all([
+      sb.from('reformes_incidencies').select('*').order('data_actualitzacio', { ascending: false }),
+      sb.from('actuacions_documents').select('*').eq('tipus_entitat', 'Obra_Reforma'),
+      sb.from('reunions').select('*').order('data', { ascending: false }).limit(1)
+    ]);
     if (error) throw new Error(error.message);
     return {
       ok: true,
+      isBoard: prof.isBoard,
+      documents: (docs || []).map(d => ({ idRelacio: d.id_relacio, tipusEntitat: d.tipus_entitat, idEntitat: d.id_entitat, tipusDoc: d.tipus_doc, nomDoc: d.nom_doc, url: d.url })),
+      currentActa: (reuns && reuns[0]) ? { idReunio: reuns[0].id_reunio, tipus: reuns[0].tipus, data: reuns[0].data, docActaUrl: reuns[0].doc_acta_url, punts: [] } : null,
       works: (data || []).map(w => ({
         id: w.id,
         any: w.any_num,
@@ -890,15 +944,20 @@ const SUPABASE_ACTIONS = {
   },
 
   async getServicesData() {
-    await getCurrentSessionProfile();
+    const prof = await getCurrentSessionProfile();
     const sb = getSupabase();
-    const [{ data: cfg }, { data: provs }] = await Promise.all([
+    const [{ data: cfg }, { data: provs }, { data: dashCfg }] = await Promise.all([
       sb.from('serveis_config').select('*').order('ordre'),
-      sb.from('proveidors').select('*').order('ordre')
+      sb.from('proveidors').select('*').order('ordre'),
+      sb.from('comunitat_config').select('value').eq('key', 'services_dashboard').maybeSingle()
     ]);
     return {
       ok: true,
-      configRows: (cfg || []).map(r => ({ rowNumber: r.id, seccio: r.seccio, clau: r.clau, valor: r.valor, notes: r.notes })),
+      isBoard: prof.isBoard,
+      configItems: (cfg || []).map(r => ({ rowNumber: r.id, seccio: r.seccio, clau: r.clau, valor: r.valor, notes: r.notes })),
+      dashboardSections: (dashCfg && Array.isArray(dashCfg.value)) ? dashCfg.value : [],
+      hasCustomOrder: true,
+      assegurancaFiles: [],
       providers: provs || []
     };
   },
@@ -961,6 +1020,7 @@ const SUPABASE_ACTIONS = {
     if (error) throw new Error(error.message);
     return {
       ok: true,
+      isBoard: prof.isBoard,
       owners: (data || []).map(o => ({
         rowNumber: o.id,
         pis: o.pis,
